@@ -1,0 +1,36 @@
+package oauth
+
+import (
+	"slices"
+	"testing"
+
+	"bndspace-auth/internal/accounts"
+)
+
+func TestClaimsAndConsent(t *testing.T) {
+	a := accounts.Account{Role: "dev", Sub: "123", Identity: "student", StudentID: "01234567", Enrollment: "alumni", Name: "真名", Agreed: true, Status: "normal"}
+	if !a.Manager() {
+		t.Fatal("alumni dev should retain privileges")
+	}
+	info := claims(a, []string{"enrollment"})
+	if len(info) != 2 || info["roster_status"] != "alumni" {
+		t.Fatal(info)
+	}
+	a.StudentID = ""
+	if a.Manager() {
+		t.Fatal("unbound dev allowed")
+	}
+	a.Identity = "staff"
+	if len(claims(a, []string{"student_id", "education", "enrollment", "privilege"})) != 1 {
+		t.Fatal("staff student claims")
+	}
+	private := []string{"openid", "real_name", "student_id"}
+	offline := append(slices.Clone(private), "offline_access")
+	if needsConsent(true, Grant{}, private, nil) || !needsConsent(true, Grant{}, offline, nil) {
+		t.Fatal("trusted scopes")
+	}
+	g := Grant{Approved: offline, OfflineApproved: offline}
+	if needsConsent(false, g, offline, nil) || !needsConsent(true, g, append(offline, "email"), nil) || !needsConsent(true, g, offline, []string{"consent"}) {
+		t.Fatal("reconsent")
+	}
+}

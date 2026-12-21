@@ -2,6 +2,26 @@
 
 独立的统一认证服务。Go 应用管理账号、学生名册、协议确认、登录、同意、实时 UserInfo 及后台。Ory Hydra 负责 OAuth 2.0 / OIDC 协议及令牌。业务应用使用 `(iss, sub)` 关联账号，自行维护角色与业务会话。
 
+## 代码结构
+
+HTTP 和运维 CLI 共用一个 Go 程序。[启动入口](cmd/bndspace-auth/main.go) 选择运行模式，[app](internal/app/app.go) 负责装配依赖、运行撤销重试和定期清理。
+
+| 要修改的行为 | 从这里开始 |
+| --- | --- |
+| 路由、表单、页面和静态资源 | [web](internal/web/) 解析输入、调用业务模块并渲染响应 |
+| 身份、后台资格和协议版本 | [accounts](internal/accounts/) 判断权限、解析会话、在写入前重新核实操作者 |
+| 注册、凭据、会话和邮件验证码 | [auth](internal/auth/) 负责注册激活、登录、找回密码和账号中心操作 |
+| 后台与运维操作 | [admin](internal/admin/) 处理邀请、角色、纠错、封禁、重置、注册设置和审计查询 |
+| 学生资料 | [roster](internal/roster/) 负责实名匹配、名册查阅与维护、文件解析、差异裁决和同步 |
+| 授权与资料披露 | [oauth](internal/oauth/) 决定客户端权限、同意条件、令牌资格和 UserInfo 字段 |
+| Hydra 通信与撤销 | [hydra](internal/oauth/hydra/) 负责远端请求，[revocation](internal/oauth/revocation/) 处理本地失效和异步重试 |
+| 数据访问 | [store](internal/store/) 管理 PostgreSQL 事务、查询和迁移 |
+| 错误与语言 | [problem](internal/problem/) 将错误归类为可展示的消息键，[i18n](internal/i18n/) 选择语言并翻译 |
+
+例如，管理员修改学生姓名时，[页面](internal/web/roster.go) 解析表单，[名册模块](internal/roster/roster.go) 核对修订号、同步已绑定账号并写入审计。写入统一经过 [accounts.Change](internal/accounts/change.go)，在持有事务锁后重新读取会话。事务内的查询使用 `t.Q`，任一步失败都会回滚。需要撤销授权时在同一事务内记录任务，提交后再通知 Hydra。
+
+数据库由 pgx 连接，常规查询写在 [按业务划分的 SQL 文件](internal/store/sql/) 中。sqlc 为每条命名查询生成带参数类型的 Go 方法。例如 [名册查询](internal/store/sql/roster.sql) 生成 `ListRoster`，业务模块传入筛选条件即可。会话、账号列表和 UserInfo 共用的账号字段与协议检查集中在 [directory.go](internal/store/directory.go)，避免维护多份相同的联表查询。
+
 ## 本地运行
 
 需要 Docker Compose、Make 和 OpenSSL。首次运行会创建 `.secrets/` 和权限为 600 的 `.env.bndspace-auth`，分别保存开发密钥和 SMTP 配置。密钥与数据库卷配套保管。重复运行不会更换已有密钥。
@@ -58,7 +78,7 @@ make LOCAL_DEPS=1 test
 
 页面、错误、邮件、权限说明、导入差异和 CLI 提示使用 [简体中文](internal/i18n/zh-CN.json) 和 [英文](internal/i18n/en.json) 语言包。页脚选择优先于 `Accept-Language`，未匹配时回退到 `zh-CN`。CLI 按 `LANG` 选择。切换语言不改变授权范围、学校提供的年级标签、审计事件标识和数据库枚举。对外枚举保留 `current / alumni`。
 
-修改文案时维护两套语言文件与参数顺序。模板使用 `tr`，脚本从页面读取本地化消息。协议文本当前为开发草案，发布前需确认两种语言的正式内容和版本号。要求重新同意时更新 `privacyVersion` 或 `termsVersion`。
+修改文案时维护两套语言文件与参数顺序。模板使用 `tr`，脚本从页面读取本地化消息。协议文本当前为开发草案，发布前需确认两种语言的正式内容和版本号。要求重新同意时更新 [协议版本](internal/accounts/agreements.go) 中的 `PrivacyVersion` 或 `TermsVersion`。
 
 ## 测试与开发
 
@@ -71,7 +91,7 @@ make test-down
 
 Go 单测覆盖名册格式、凭据、授权字段和翻译。`make test` 在独立 Compose project 中运行 PostgreSQL、Redis、Hydra 和 Mailpit 集成测试。测试使用独立临时 schema 和受限数据库角色，测试邮箱无公网投递。可使用 `make LOCAL_DEPS=1 test` 复用宿主机模块缓存。
 
-迁移放在 `internal/store/migrations/`，由 `bndspace-auth migrate` 运行。修改 SQL 后使用 sqlc v1.31.1 执行 `sqlc generate` 并提交生成文件。Hydra 使用单独的数据库和迁移容器。
+迁移放在 `internal/store/migrations/`，由 `bndspace-auth migrate` 运行。修改 SQL 后使用 sqlc v1.31.1 执行 `sqlc generate` 并提交生成文件，运行 `sqlc diff` 检查两者是否一致。Hydra 使用单独的数据库和迁移容器。各模块的单元测试与代码放在一起，[跨模块集成测试](internal/integration/) 由 Compose 启用。
 
 ## 上线前
 

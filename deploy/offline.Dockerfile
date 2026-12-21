@@ -5,7 +5,7 @@ COPY . .
 ENV CGO_ENABLED=0 GOFLAGS=-mod=vendor
 RUN --mount=type=cache,target=/root/.cache/go-build go build -o /out/bndspace-auth ./cmd/bndspace-auth
 FROM build AS test
-RUN --mount=type=cache,target=/root/.cache/go-build go test ./internal/i18n && go test -c -o /out/auth.test ./internal/auth
+RUN --mount=type=cache,target=/root/.cache/go-build go test ./... && go test -c -o /out/auth.test ./internal/integration
 ENTRYPOINT ["/out/auth.test","-test.v"]
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/bndspace-auth /bndspace-auth

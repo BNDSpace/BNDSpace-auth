@@ -1,0 +1,402 @@
+package integration
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"mime/multipart"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"bndspace-auth/internal/accounts"
+	"bndspace-auth/internal/admin"
+	"bndspace-auth/internal/app"
+	"bndspace-auth/internal/auth"
+	"bndspace-auth/internal/oauth"
+	"bndspace-auth/internal/problem"
+	"bndspace-auth/internal/roster"
+	"bndspace-auth/internal/store"
+	"bndspace-auth/internal/web"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const sessionCookieName = "__Host-bnds"
+
+type testApp struct {
+	*app.App
+	DB       *pgxpool.Pool
+	config   *app.Config
+	Send     func(to, body string) error
+	password string
+}
+
+func (s *testApp) mac(v string) string {
+	h := hmac.New(sha256.New, []byte(s.config.Secret))
+	h.Write([]byte(v))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func check(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Each test migrates a fresh schema with the owner and exercises the application
+// with the restricted role. No truncation of a shared database is necessary.
+func fixture(t *testing.T) (*testApp, string, accounts.Account) {
+	t.Helper()
+	if os.Getenv("AUTH_INTEGRATION") != "1" {
+		t.Skip("run with make test")
+	}
+	ctx := t.Context()
+	db, err := app.Database(ctx)
+	check(t, err)
+	cfg := db.Config()
+	db.Close()
+	schema := "test_" + accounts.Digest(accounts.Random())[:20]
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	db, err = pgxpool.NewWithConfig(ctx, cfg)
+	check(t, err)
+	ownerCfg := cfg.Copy()
+	ownerCfg.ConnConfig.User = "auth_owner"
+	pass, err := os.ReadFile("/run/secrets/owner_password")
+	check(t, err)
+	ownerCfg.ConnConfig.Password = strings.TrimSpace(string(pass))
+	owner, err := pgxpool.NewWithConfig(ctx, ownerCfg)
+	check(t, err)
+	_, err = owner.Exec(ctx, "CREATE SCHEMA "+schema)
+	check(t, err)
+	t.Cleanup(func() {
+		db.Close()
+		_, err := owner.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
+		check(t, err)
+		owner.Close()
+	})
+	check(t, store.Migrate(ctx, owner))
+	_, err = owner.Exec(ctx, "GRANT USAGE ON SCHEMA "+schema+" TO auth_runtime; GRANT USAGE ON ALL SEQUENCES IN SCHEMA "+schema+" TO auth_runtime")
+	check(t, err)
+	settings, err := app.Load()
+	check(t, err)
+	s := &testApp{DB: db, config: settings, Send: settings.Send}
+	settings.Send = func(to, body string) error { return s.Send(to, body) }
+	s.App = app.New(db, settings)
+	t.Cleanup(func() { s.config.Redis.Close() })
+	check(t, s.config.Redis.Ping(ctx).Err())
+	passphrase := accounts.Random()
+	s.password = passphrase
+	reg := auth.Registration{Nick: "operator", Name: "测试人员", Email: "owner@example.org", Password: passphrase}
+	check(t, s.Auth.Bootstrap(ctx, "test", reg))
+	if s.Auth.Bootstrap(ctx, "test", reg) == nil {
+		t.Fatal("duplicate bootstrap")
+	}
+	raw, err := s.Auth.Login(ctx, "Operator", passphrase)
+	check(t, err)
+	key := accounts.Digest(raw)
+	a, err := s.Accounts.Session(ctx, key)
+	check(t, err)
+	if a.Manager() {
+		t.Fatal("agreements required")
+	}
+	check(t, s.Accounts.AcceptAgreements(ctx, key))
+	a, err = s.Accounts.Session(ctx, key)
+	check(t, err)
+	if !a.Manager() {
+		t.Fatal("bootstrap activation failed")
+	}
+	return s, raw, a
+}
+
+func TestOIDC(t *testing.T) {
+	s, raw, dev := fixture(t)
+	key := accounts.Digest(raw)
+	ctx := t.Context()
+	for i := 0; i < 30; i++ {
+		r, err := http.Get(s.config.Hydra.Admin + "/health/ready")
+		if err == nil {
+			r.Body.Close()
+			if r.StatusCode == 200 {
+				break
+			}
+		}
+		time.Sleep(time.Second)
+	}
+	c := oauth.Client{ID: "test_" + accounts.Random()[:12], Name: "测试客户端", Public: true, Redirects: []string{"https://app.example.org/cb"}, Scopes: []string{"openid", "profile", "offline_access"}, Enabled: true, Trusted: true}
+	_, err := s.OAuth.SaveClient(ctx, key, c, false)
+	check(t, err)
+	t.Cleanup(func() { s.config.Hydra.DeleteClient(context.Background(), c.ID) })
+	jar, _ := cookiejar.New(nil)
+	browser := &http.Client{Jar: jar, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	follow := func(raw string) string {
+		t.Helper()
+		u, err := url.Parse(raw)
+		check(t, err)
+		req, err := http.NewRequest("GET", s.config.Hydra.Public+u.RequestURI(), nil)
+		check(t, err)
+		req.Host = "localhost:8787"
+		res, err := browser.Do(req)
+		check(t, err)
+		defer res.Body.Close()
+		loc, err := res.Location()
+		if err != nil {
+			t.Fatalf("Hydra status %d", res.StatusCode)
+		}
+		if loc.Query().Get("error") != "" {
+			t.Fatalf("authorization: %s", loc.Query().Get("error"))
+		}
+		return loc.String()
+	}
+	param := func(raw, key string) string {
+		t.Helper()
+		u, err := url.Parse(raw)
+		check(t, err)
+		v := u.Query().Get(key)
+		if v == "" {
+			t.Fatalf("expected %s on %s", key, u.Path)
+		}
+		return v
+	}
+	type tokens struct {
+		Access  string `json:"access_token"`
+		Refresh string `json:"refresh_token"`
+		ID      string `json:"id_token"`
+	}
+	handler := web.New(s.App)
+	exchange := func(f url.Values, want int) tokens {
+		t.Helper()
+		f.Set("client_id", c.ID)
+		req := httptest.NewRequest("POST", "/oauth2/token", strings.NewReader(f.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != want {
+			var e struct{ Error string }
+			json.Unmarshal(rec.Body.Bytes(), &e)
+			t.Fatalf("exchange %s: status %d (%s)", f.Get("grant_type"), rec.Code, e.Error)
+		}
+		var out tokens
+		check(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out
+	}
+	authorize := func() tokens {
+		t.Helper()
+		verifier := accounts.Random()
+		sum := sha256.Sum256([]byte(verifier))
+		q := url.Values{"client_id": {c.ID}, "response_type": {"code"}, "scope": {strings.Join(c.Scopes, " ")}, "redirect_uri": c.Redirects,
+			"state": {accounts.Random()}, "nonce": {accounts.Random()}, "prompt": {"consent"}, "code_challenge_method": {"S256"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}}
+		login := param(follow("/oauth2/auth?"+q.Encode()), "login_challenge")
+		next, err := s.OAuth.SSO(ctx, key, login, false)
+		check(t, err)
+		code := param(follow(next), "consent_challenge")
+		v, _, err := s.OAuth.Consent(ctx, key, code, "")
+		check(t, err)
+		if !v.Ask {
+			t.Fatal("offline access needs user approval")
+		}
+		_, next, err = s.OAuth.Consent(ctx, key, code, "accept")
+		check(t, err)
+		authCode := param(follow(next), "code")
+		return exchange(url.Values{"code": {authCode}, "code_verifier": {verifier}, "grant_type": {"authorization_code"}, "redirect_uri": c.Redirects}, 200)
+	}
+	first := authorize()
+	if first.ID == "" || first.Access == "" || first.Refresh == "" {
+		t.Fatal("missing token")
+	}
+	info, err := s.OAuth.UserInfo(ctx, first.Access)
+	check(t, err)
+	if len(info) != 3 || info["sub"] != dev.Sub || info["nickname"] != dev.Nick {
+		t.Fatal("unexpected claims")
+	}
+	var links int
+	check(t, s.DB.QueryRow(ctx, "SELECT count(*) FROM login_sessions WHERE session_digest=$1", key).Scan(&links))
+	if links == 0 {
+		t.Fatal("missing Hydra session association")
+	}
+	_, err = s.DB.Exec(ctx, "UPDATE accounts SET nickname='renamed' WHERE sub=$1", dev.Sub)
+	check(t, err)
+	info, err = s.OAuth.UserInfo(ctx, first.Access)
+	check(t, err)
+	if info["nickname"] != "renamed" {
+		t.Fatal("stale profile")
+	}
+	rt, err := s.config.Hydra.Inspect(ctx, first.Refresh)
+	check(t, err)
+	if rt.Use != "refresh_token" {
+		t.Fatalf("unexpected token_use %s", rt.Use)
+	}
+	refresh := func(tok string, status int) tokens {
+		return exchange(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tok}}, status)
+	}
+	second := refresh(first.Refresh, 200)
+	if second.Refresh == "" || second.Refresh == first.Refresh {
+		t.Fatal("rotation failed")
+	}
+	if _, err = s.config.Hydra.Inspect(ctx, first.Refresh); err == nil {
+		t.Fatal("refresh token still active")
+	}
+	if _, err = s.OAuth.UserInfo(ctx, second.Refresh); err == nil {
+		t.Fatal("userinfo accepted refresh token")
+	}
+	// A transient upstream failure must not reopen a grant or let the client refresh it.
+	offline := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
+	adminURL := s.config.Hydra.Admin
+	s.config.Hydra.Admin = offline.URL
+	check(t, s.OAuth.Revoke(ctx, key, c.ID))
+	s.config.Hydra.Admin = adminURL
+	offline.Close()
+	var waiting int
+	check(t, s.DB.QueryRow(ctx, "SELECT count(*) FROM revocations WHERE kind='consent' AND attempts=1").Scan(&waiting))
+	if waiting != 1 {
+		t.Fatal("missing retry job")
+	}
+	if _, err = s.OAuth.UserInfo(ctx, second.Access); err == nil {
+		t.Fatal("revoking grant still readable")
+	}
+	refresh(second.Refresh, 400)
+	_, err = s.DB.Exec(ctx, "UPDATE revocations SET retry_at=now()")
+	check(t, err)
+	s.Revocations.Drain(ctx)
+	for _, tok := range []string{second.Refresh, second.Access} {
+		if _, err = s.config.Hydra.Inspect(ctx, tok); err == nil {
+			t.Fatal("upstream token still active after revocation")
+		}
+	}
+	refresh(second.Refresh, 400)
+	narrowed := authorize()
+	c.Scopes = []string{"openid", "offline_access"}
+	_, err = s.OAuth.SaveClient(ctx, key, c, false)
+	check(t, err)
+	if _, err = s.OAuth.UserInfo(ctx, narrowed.Access); err == nil {
+		t.Fatal("old profile readable after scope removal")
+	}
+	refresh(narrowed.Refresh, 400)
+	third := authorize()
+	info, err = s.OAuth.UserInfo(ctx, third.Access)
+	check(t, err)
+	if len(info) != 1 {
+		t.Fatal("unexpected fields after reauthorization")
+	}
+	check(t, s.Auth.Logout(ctx, key, false))
+	if _, err = s.OAuth.UserInfo(ctx, third.Access); err != nil {
+		t.Fatalf("logout should retain access: %v", err)
+	}
+	var pending int
+	check(t, s.DB.QueryRow(ctx, "SELECT count(*) FROM revocations").Scan(&pending))
+	if pending != 0 {
+		t.Fatalf("%d pending revocation jobs", pending)
+	}
+}
+
+func TestHTTP(t *testing.T) {
+	s, raw, _ := fixture(t)
+	handler := web.New(s.App)
+	for _, path := range []string{"/login", "/register", "/privacy", "/terms", "/recover", "/account", "/admin/accounts", "/admin/invites", "/admin/roster", "/admin/audit", "/admin/clients", "/admin/settings"} {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.AddCookie(&http.Cookie{Name: sessionCookieName, Value: raw})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "</html>") {
+			t.Errorf("%s: %d", path, rec.Code)
+		}
+	}
+	r := httptest.NewRequest(http.MethodPost, "/logout", nil)
+	r.AddCookie(&http.Cookie{Name: sessionCookieName, Value: raw})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, r)
+	if rec.Code != 403 {
+		t.Fatal("missing origin check")
+	}
+}
+
+func TestRosterForm(t *testing.T) {
+	s, raw, dev := fixture(t)
+	h := web.New(s.App)
+	sessionCookie := &http.Cookie{Name: sessionCookieName, Value: raw}
+	query := httptest.NewRequest("GET", "/admin/roster", nil)
+	query.AddCookie(sessionCookie)
+	page := httptest.NewRecorder()
+	h.ServeHTTP(page, query)
+	field := func(page *httptest.ResponseRecorder, name string) string {
+		t.Helper()
+		match := regexp.MustCompile("name=\"" + name + "\" value=\"([^\"]+)\"").FindStringSubmatch(page.Body.String())
+		if len(match) != 2 {
+			t.Fatalf("missing %s (%d)", name, page.Code)
+		}
+		return match[1]
+	}
+	csrf, cookie := field(page, "csrf"), page.Result().Cookies()[0]
+	submit := func(r *http.Request) *httptest.ResponseRecorder {
+		r.AddCookie(cookie)
+		r.AddCookie(sessionCookie)
+		r.Header.Set("Origin", s.Origin)
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, r)
+		return out
+	}
+	var b bytes.Buffer
+	m := multipart.NewWriter(&b)
+	check(t, m.WriteField("csrf", csrf))
+	check(t, m.WriteField("confirm", "yes"))
+	part, err := m.CreateFormFile("file", "snapshot.csv")
+	check(t, err)
+	_, err = part.Write([]byte("学号,姓名,年级\n00123456,示例学生,高三"))
+	check(t, err)
+	check(t, m.Close())
+	r := httptest.NewRequest("POST", "/admin/import", &b)
+	r.Header.Set("Content-Type", m.FormDataContentType())
+	preview := submit(r)
+	if preview.Code != 200 || !strings.Contains(preview.Body.String(), "示例学生") {
+		t.Fatalf("expected a rendered preview, got %d", preview.Code)
+	}
+	id := field(preview, "preview")
+	form := url.Values{"csrf": {csrf}, "confirm": {"yes"}, "preview": {id}, "action": {"commit"}}
+	commit := func() int {
+		r := httptest.NewRequest("POST", "/admin/import", strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		return submit(r).Code
+	}
+	if status := commit(); status != 303 {
+		t.Fatal(status)
+	}
+	if status := commit(); status != 400 {
+		t.Fatal("reused preview")
+	}
+	rows, err := s.Roster.List(t.Context(), dev, roster.Filter{})
+	check(t, err)
+	if len(rows) != 1 || rows[0].StudentID != "00123456" || rows[0].ImportID == 0 {
+		t.Fatal("missing imported row")
+	}
+}
+
+func TestDeliveryAndExpiry(t *testing.T) {
+	s, raw, _ := fixture(t)
+	ctx := t.Context()
+	check(t, s.Send("fixture@example.org", "本地测试邮件"))
+	var token string
+	s.Send = func(to, body string) error { _, token, _ = strings.Cut(body, "?token="); return nil }
+	in := admin.Invite{Identity: "staff", Name: "职员", Role: "user", Email: "invite@example.org", Reason: "测试"}
+	check(t, s.Admin.Invite(ctx, accounts.Digest(raw), in))
+	_, err := s.DB.Exec(ctx, "UPDATE invitations SET expires_at=now()-interval '1 second'")
+	check(t, err)
+	if _, err = s.Auth.Register(ctx, auth.Registration{Invitation: token, Nick: "expired", Accepted: true, Password: accounts.Random()}); err != problem.Expired {
+		t.Fatal(err)
+	}
+	var accounts int
+	check(t, s.DB.QueryRow(ctx, "SELECT count(*) FROM accounts").Scan(&accounts))
+	if accounts != 1 {
+		t.Fatal("expired invite created account")
+	}
+}

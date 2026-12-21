@@ -5,7 +5,7 @@
 package store
 
 import (
-	"github.com/jackc/pgx/v5/pgtype"
+	"time"
 )
 
 type AuditLog struct {
@@ -16,7 +16,7 @@ type AuditLog struct {
 	Reason    string
 	Fields    []string
 	Result    string
-	CreatedAt pgtype.Timestamptz
+	CreatedAt time.Time
 }
 
 type Client struct {
