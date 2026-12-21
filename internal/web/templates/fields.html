@@ -1,0 +1,52 @@
+{{define "csrf"}}<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
+{{define "challenge"}}<input type="hidden" name="login_challenge" value="{{.Challenge}}">{{end}}
+{{define "reason"}}<label>{{tr "reason"}}<input name="reason" maxlength="150" required></label>{{end}}
+{{define "check"}}<label class="tick"><input type="checkbox" name="confirm" value="yes" required><span>{{tr "confirm"}}</span></label>{{end}}
+{{define "confirm"}}{{template "reason" .}}{{template "check" .}}<button>{{tr "save"}}</button>{{end}}
+
+{{define "agreementChecks"}}
+<fieldset>
+  <legend>{{tr "agreements.check"}}</legend>
+  <label class="tick" for="age"><input type="checkbox" id="age" name="age" value="yes" required><span>{{tr "age"}}</span></label>
+  <label class="tick" for="privacy"><input type="checkbox" id="privacy" name="privacy" value="{{.Privacy}}" required><span>{{tr "accept.prefix"}} <a target="_blank" rel="noopener" href="/privacy">{{tr "accept.privacy"}}</a></span></label>
+  <label class="tick" for="terms"><input type="checkbox" id="terms" name="terms" value="{{.Terms}}" required><span>{{tr "accept.prefix"}} <a target="_blank" rel="noopener" href="/terms">{{tr "accept.terms"}}</a></span></label>
+</fieldset>
+{{end}}
+
+{{define "student"}}
+<label for="student-id">{{tr "student_id"}}
+  <input id="student-id" name="student_id" required pattern="[0-9]{8}" maxlength="8" inputmode="numeric" placeholder='{{tr "student.placeholder"}}'>
+</label>
+<label for="student-name">{{tr "name"}}
+  <input id="student-name" name="name" autocomplete="name" required {{if not .Path}}placeholder='{{tr "student.match"}}'{{end}}>
+</label>
+{{end}}
+
+{{define "nickname"}}
+<div>
+  <label for="nickname">{{tr "nickname"}}</label>
+  <input id="nickname" name="nickname" required autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" minlength="3" maxlength="32" aria-describedby="nickname-help">
+  <small id="nickname-help">{{tr "nickname.help"}}</small>
+</div>
+{{end}}
+
+{{define "password"}}
+<label for="new-password">{{tr "password.set"}}
+  <input id="new-password" name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required placeholder='{{tr "password.hint"}}' aria-describedby="password-help">
+</label>
+<small class="sr-only" id="password-help">{{tr "password.hint"}}</small>
+{{end}}
+
+{{define "email-code"}}
+<div>
+  <label for="email">{{tr .}}</label>
+  <div class="email-row">
+    <input type="email" id="email" name="{{if eq . "email.new"}}value{{else}}email{{end}}" autocomplete="email" placeholder="you@example.com" required>
+    <button type="button" data-send>{{tr "send"}}</button>
+  </div>
+  <output data-mail-status aria-live="polite"></output>
+</div>
+<label for="code">{{tr "code"}}
+  <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder='{{tr "code.placeholder"}}' required>
+</label>
+{{end}}

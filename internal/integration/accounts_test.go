@@ -307,6 +307,12 @@ func TestWebSignup(t *testing.T) {
 	if r := post("/register", form); r.Code != 303 {
 		t.Fatalf("register %d", r.Code)
 	}
+	retry := post("/login", url.Values{"login": {"testUser"}, "password": {"not-the-password"}, "login_challenge": {"app-request"}})
+	body := retry.Body.String()
+	if retry.Code != 400 || !strings.Contains(body, `role="alert"`) || !strings.Contains(body, `value="testUser"`) ||
+		!strings.Contains(body, `name="login_challenge" value="app-request"`) || strings.Contains(body, "not-the-password") {
+		t.Fatal("login retry should preserve only the identifier and SSO challenge")
+	}
 	r := post("/login", url.Values{"login": {email}, "password": {pass}})
 	if r.Code != 303 || r.Result().Cookies()[0].Name != sessionCookieName {
 		t.Fatalf("login %d", r.Code)

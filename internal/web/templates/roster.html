@@ -1,0 +1,132 @@
+{{define "roster"}}
+<datalist id="grades">
+  {{range $label,$grade:=.Labels}}<option value="{{$label}}">{{tr "grade.number" $grade}}</option>{{end}}
+</datalist>
+<div>
+  <form class="inline" action="/admin/roster">
+    <label>{{tr "roster.find"}}<input type="search" name="q" value="{{.Q}}"></label>
+    <label>{{tr "grade"}}<input type="number" name="grade" min="7" max="12" value="{{.Filter.Get "grade"}}"></label>
+    <label>{{tr "division"}}<input name="division" value="{{.Filter.Get "division"}}"></label>
+    <label>{{tr "enrollment"}}
+      <select name="status">
+        <option value="">{{tr "all"}}</option>
+        <option value="current" {{if eq (.Filter.Get "status") "current"}}selected{{end}}>{{tr "current"}}</option>
+        <option value="alumni" {{if eq (.Filter.Get "status") "alumni"}}selected{{end}}>{{tr "alumni"}}</option>
+      </select>
+    </label>
+    <label>{{tr "link"}}
+      <select name="bound">
+        <option value="">{{tr "all"}}</option>
+        <option value="yes" {{if eq (.Filter.Get "bound") "yes"}}selected{{end}}>{{tr "linked"}}</option>
+        <option value="no" {{if eq (.Filter.Get "bound") "no"}}selected{{end}}>{{tr "unlinked"}}</option>
+      </select>
+    </label>
+    <button>{{template "icon" "search"}}{{tr "filter"}}</button>
+  </form>
+  <details>
+    <summary>{{tr "roster.add"}}</summary>
+    <form method="post">
+      {{template "csrf" .}}{{template "student" .}}
+      <input type="hidden" name="revision" value="0">
+      {{template "enrollment" .}}{{template "confirm" .}}
+    </form>
+  </details>
+  <details>
+    <summary>{{tr "roster.import"}}</summary>
+    <form method="post" action="/admin/import" enctype="multipart/form-data">
+      {{template "csrf" .}}
+      <label>{{tr "roster.format"}}<input type="file" name="file" accept=".xls,.xlsx,.csv" required></label>
+      <p>{{tr "roster.warn"}}</p>
+      {{template "check" .}}
+      <button>{{template "icon" "file-upload"}}{{tr "roster.compare"}}</button>
+    </form>
+  </details>
+</div>
+<div class="table-wrap" role="region" tabindex="0" aria-label='{{tr "roster"}}'>
+  <table>
+    <thead><tr>
+      <th scope="col">{{tr "student"}}</th><th scope="col">{{tr "grade"}}</th>
+      <th scope="col">{{tr "status"}}</th><th scope="col">{{tr "account.label"}}</th>
+      <th scope="col">{{tr "maintain"}}</th>
+    </tr></thead>
+    <tbody>
+      {{range .Items}}
+        <tr>
+          <td>{{.Name}}<br><small>{{.StudentID}}</small></td>
+          <td>{{.Label}}</td>
+          <td><span class="tag">{{enum .Status}}</span>{{if .Manual}} · {{tr "manual"}}{{end}}</td>
+          <td>{{if .Sub}}{{tr "linked"}} · {{enum .Role}}{{else}}{{tr "unlinked"}}{{end}}</td>
+          <td>
+            <details>
+              <summary>{{tr "edit"}}<span class="sr-only"> {{.Name}} {{.StudentID}}</span></summary>
+              <form method="post">
+                {{template "csrf" $}}
+                <input type="hidden" name="student_id" value="{{.StudentID}}">
+                <input type="hidden" name="revision" value="{{.Revision}}">
+                <label>{{tr "name"}}<input name="name" value="{{.Name}}" required></label>
+                {{template "enrollment" .}}{{template "confirm" .}}
+              </form>
+            </details>
+          </td>
+        </tr>
+      {{else}}<tr><td colspan="5">{{tr "roster.empty"}}</td></tr>{{end}}
+    </tbody>
+  </table>
+</div>
+{{if .Next}}<a class="next" href="{{.Next}}">{{tr "next"}}</a>{{end}}
+{{end}}
+
+{{define "enrollment"}}
+<label>{{tr "roster.label"}}<input name="label" list="grades" value="{{.Label}}" required></label>
+<label>{{tr "enrollment"}}
+  <select name="status">
+    <option value="current">{{tr "current"}}</option>
+    <option value="alumni" {{if eq .Status "alumni"}}selected{{end}}>{{tr "alumni"}}</option>
+  </select>
+</label>
+{{end}}
+
+{{define "preview"}}
+<div>
+  <p>{{tr "preview.notice"}}</p>
+  <div class="tags">{{range $k,$v:=.Preview.Stats}}<span class="tag">{{tr $k}} {{$v}}</span>{{end}}</div>
+</div>
+<form class="preview" method="post" action="/admin/import">
+  {{template "csrf" .}}<input type="hidden" name="preview" value="{{.ID}}">
+  <div class="table-wrap" role="region" tabindex="0" aria-label='{{tr "preview"}}'>
+    <table>
+      <thead><tr>
+        <th scope="col">{{tr "student_id"}}</th><th scope="col">{{tr "change"}}</th>
+        <th scope="col">{{tr "before"}}</th><th scope="col">{{tr "after"}}</th>
+        <th scope="col">{{tr "decision"}}</th>
+      </tr></thead>
+      <tbody>
+        {{range .Preview.Changes}}
+          <tr>
+            <td>{{.Next.StudentID}} {{if .Old.Sub}}{{tr "linked"}} · {{enum .Old.Role}}{{end}}</td>
+            <td>{{tr .Kind}}</td>
+            <td>{{.Old.Name}} {{.Old.Label}} {{enum .Old.Status}}</td>
+            <td>{{.Next.Name}} {{.Next.Label}} {{enum .Next.Status}}</td>
+            <td>
+              {{if .Conflict}}
+                <select name="{{.Old.ID}}" required aria-label='{{tr "decision"}} {{.Next.StudentID}}'>
+                  <option value="">{{tr "decision.required"}}</option>
+                  <option value="keep">{{tr "decision.keep"}}</option>
+                  <option value="take">{{tr "decision.take"}}</option>
+                </select>
+              {{end}}
+            </td>
+          </tr>
+        {{else}}<tr><td colspan="5">{{tr "preview.same"}}</td></tr>{{end}}
+      </tbody>
+    </table>
+  </div>
+  {{template "check" .}}
+  <button name="action" value="commit">{{tr "preview.commit"}}</button>
+</form>
+<form method="post" action="/admin/import">
+  {{template "csrf" .}}<input type="hidden" name="confirm" value="yes">
+  <input type="hidden" name="preview" value="{{.ID}}">
+  <button class="quiet" name="action" value="cancel">{{tr "preview.cancel"}}</button>
+</form>
+{{end}}

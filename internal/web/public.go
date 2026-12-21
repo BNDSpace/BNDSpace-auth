@@ -61,6 +61,11 @@ func (w *web) login(c echo.Context) error {
 			return err
 		}
 		raw, err := w.Auth.Login(ctx, strings.TrimSpace(f("login")), f("password"))
+		if err == problem.BadLogin {
+			v["Message"] = problem.Message(i18n.From(ctx), err)
+			v["Login"] = f("login")
+			return w.render(c, 400, "login", v)
+		}
 		if err != nil {
 			return err
 		}

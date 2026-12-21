@@ -100,17 +100,17 @@ func New(s *app.App) http.Handler {
 		}
 		return redirect(c, s.Origin+next.RequestURI())
 	})
-	for _, path := range []string{"style.css", "forms.js", "proof.js"} {
+	for path, mediaType := range map[string]string{
+		"style.css": "text/css", "pages.css": "text/css",
+		"forms.js": "text/javascript", "proof.js": "text/javascript", "theme.js": "text/javascript",
+		"icons.svg": "image/svg+xml", "LOGO_FULL.webp": "image/webp", "LOGO_SQUARE.png": "image/png",
+	} {
 		e.GET("/static/"+path, func(c echo.Context) error {
 			b, err := assets.ReadFile("static/" + path)
 			if err != nil {
 				return err
 			}
-			t := "text/javascript"
-			if path == "style.css" {
-				t = "text/css"
-			}
-			return c.Blob(200, t, b)
+			return c.Blob(200, mediaType, b)
 		})
 	}
 	e.GET("/healthz", func(c echo.Context) error { return c.NoContent(200) })

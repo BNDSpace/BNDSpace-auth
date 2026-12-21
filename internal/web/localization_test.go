@@ -2,15 +2,35 @@ package web
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"path"
 	"regexp"
 	"strings"
 	"testing"
 
 	"bndspace-auth/internal/accounts"
+	"bndspace-auth/internal/app"
 	"bndspace-auth/internal/i18n"
 	"bndspace-auth/internal/oauth"
 	"bndspace-auth/internal/problem"
 )
+
+func TestPageAssets(t *testing.T) {
+	handler := New(&app.App{})
+	types := map[string]string{".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".webp": "image/webp", ".png": "image/png"}
+	files, err := assets.ReadDir("static")
+	check(t, err)
+	for _, f := range files {
+		src := "/static/" + f.Name()
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, src, nil))
+		want := types[path.Ext(src)]
+		if rec.Code != http.StatusOK || rec.Body.Len() == 0 || want == "" || rec.Header().Get("Content-Type") != want {
+			t.Errorf("cannot serve %s as %s", src, want)
+		}
+	}
+}
 
 func check(t *testing.T, err error) {
 	t.Helper()

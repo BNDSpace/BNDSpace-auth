@@ -74,9 +74,13 @@ make LOCAL_DEPS=1 test
 - Caddy 将 `/oauth2/token` 交给 Go 检查刷新资格并转发给 Hydra，返回新令牌前再次核验授权。必须保留此路由及实时 `/userinfo`。Hydra Admin 仅在共享网络命名空间内监听回环地址。不要直接发布 Hydra 端口。
 - 本地事务保存撤销任务并移除授权或轮换授权标识。任务待处理时阻止受影响的授权复用，后台自动重试。普通登出只结束当前设备会话，退出所有设备还会撤销令牌。
 
-## i18n
+## 界面与 i18n
 
-页面、错误、邮件、权限说明、导入差异和 CLI 提示使用 [简体中文](internal/i18n/zh-CN.json) 和 [英文](internal/i18n/en.json) 语言包。页脚选择优先于 `Accept-Language`，未匹配时回退到 `zh-CN`。CLI 按 `LANG` 选择。切换语言不改变授权范围、学校提供的年级标签、审计事件标识和数据库枚举。对外枚举保留 `current / alumni`。
+[页面模板](internal/web/templates/) 和 [静态资源](internal/web/static/) 由 Go 嵌入程序。通用配色、导航和表单在 `style.css`，各页面布局在 `pages.css`。顶栏可切换浅色、深色或跟随系统。主题偏好通过当前站点的 `localStorage` 保存，键名与主站一致，跨域部署时两站分别保存。
+
+Logo 来自 BNDSphere 的 `frontend/public`，附[原项目许可证](internal/web/BNDSpace-LICENSE)。[图标](internal/web/static/icons.svg) 取自主站同版本的 Tabler Icons 3.46.0，内含 MIT 许可声明。
+
+页面、错误、邮件、权限说明、导入差异和 CLI 提示使用 [简体中文](internal/i18n/zh-CN.json) 和 [英文](internal/i18n/en.json) 语言包。顶栏选择优先于 `Accept-Language`，未匹配时回退到 `zh-CN`。CLI 按 `LANG` 选择。切换语言不改变授权范围、学校提供的年级标签、审计事件标识和数据库枚举。对外枚举保留 `current / alumni`。
 
 修改文案时维护两套语言文件与参数顺序。模板使用 `tr`，脚本从页面读取本地化消息。协议文本当前为开发草案，发布前需确认两种语言的正式内容和版本号。要求重新同意时更新 [协议版本](internal/accounts/agreements.go) 中的 `PrivacyVersion` 或 `TermsVersion`。
 

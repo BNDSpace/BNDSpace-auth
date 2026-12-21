@@ -1,0 +1,84 @@
+{{define "account"}}
+<div class="account-grid">
+  <section class="surface">
+    <div class="section-title">
+      {{template "heading-icon" "user"}}
+      <h2>{{.A.Nick}}</h2>
+      <span class="tag">{{enum .A.Identity}}</span>
+    </div>
+    <dl class="profile">
+      {{if .A.Name}}<dt>{{tr "name"}}</dt><dd>{{.A.Name}}</dd>{{end}}
+      {{if .A.Email}}<dt>{{tr "email"}}</dt><dd>{{.A.Email}}</dd>{{end}}
+      {{if .A.StudentID}}
+        <dt>{{tr "student_id"}}</dt><dd>{{.A.StudentID}}</dd>
+        <dt>{{tr "grade"}}</dt><dd>{{.A.Division}} {{tr "grade.number" .A.Grade}} · {{enum .A.Enrollment}}</dd>
+      {{end}}
+      <dt>{{tr "account.id"}}</dt><dd><code>{{.A.Sub}}</code></dd>
+    </dl>
+    {{if and (eq .A.Identity "student") (not .A.StudentID)}}
+      <h3>{{tr "student.complete"}}</h3>
+      <p>{{tr "student.required"}}</p>
+      <form method="post" action="/rebind">
+        {{template "csrf" .}}{{template "challenge" .}}{{template "student" .}}
+        <button>{{tr "student.bind"}}</button>
+      </form>
+    {{end}}
+  </section>
+  <section class="surface">
+    <div class="section-title">{{template "heading-icon" "lock"}}<h2>{{tr "security"}}</h2></div>
+    <details>
+      <summary>{{tr "nickname.edit"}}</summary>
+      <form method="post" action="/update">
+        {{template "old" .}}<input type="hidden" name="kind" value="nickname">
+        <label>{{tr "nickname.new"}}<input name="value" minlength="3" maxlength="32" autocomplete="username" required></label>
+        <button>{{tr "nickname.save"}}</button>
+      </form>
+    </details>
+    <details>
+      <summary>{{tr "email.edit"}}</summary>
+      <form method="post" action="/update" data-purpose="email">
+        {{template "old" .}}<input type="hidden" name="kind" value="email">
+        {{template "email-code" "email.new"}}
+        <button>{{tr "email.save"}}</button>
+      </form>
+    </details>
+    <details>
+      <summary>{{tr "password.edit"}}</summary>
+      <form method="post" action="/update">
+        {{template "old" .}}<input type="hidden" name="kind" value="password">
+        <label>{{tr "password.new"}}<input type="password" name="value" required minlength="8" maxlength="128" autocomplete="new-password" placeholder='{{tr "password.hint"}}'></label>
+        <button>{{tr "password.save"}}</button>
+      </form>
+    </details>
+  </section>
+  <section class="surface">
+    <div class="section-title">{{template "heading-icon" "apps"}}<h2>{{tr "consent"}}</h2></div>
+    {{range .Grants}}
+      <h3>{{.Name}}</h3>
+      <div class="tags">{{range .Scopes}}<span class="tag">{{scope .}}</span>{{end}}</div>
+      <form method="post" action="/revoke">{{template "csrf" $}}
+        <button class="quiet" name="id" value="{{.ID}}">{{tr "grant.revoke"}}</button>
+      </form>
+    {{else}}<p>{{tr "grant.none"}}</p>{{end}}
+  </section>
+  <section class="surface">
+    <div class="section-title">{{template "heading-icon" "device-desktop"}}<h2>{{tr "sessions"}}</h2></div>
+    {{range .Sessions}}
+      <div class="session">
+        <strong>{{if .IsCurrent}}{{tr "sessions.current"}}{{else}}{{tr "sessions.other"}}{{end}}</strong>
+        <span>{{tr "session.start" (date .CreatedAt)}}</span>
+        <small>{{tr "session.expires" (date .ExpiresAt)}}</small>
+      </div>
+    {{end}}
+    <form method="post" action="/logout">
+      {{template "csrf" .}}
+      <button class="quiet" name="all" value="yes">{{tr "sessions.end"}}</button>
+    </form>
+  </section>
+</div>
+{{end}}
+
+{{define "old"}}
+{{template "csrf" .}}
+<label>{{tr "password.current"}}<input type="password" name="old" autocomplete="current-password" required></label>
+{{end}}

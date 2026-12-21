@@ -20,7 +20,9 @@ for (const form of document.querySelectorAll("form[data-proof]")) {
     event.preventDefault()
     if (form.dataset.busy) return
     form.dataset.busy = "1"
-    const output = form.querySelector("output")
+    const output = form.querySelector("output:not([data-mail-status])")
+    const submit = form.querySelector('[type="submit"]')
+    submit.disabled = true
     output.textContent = messages.busy
     try {
       const proof = document.createElement("input")
@@ -31,6 +33,7 @@ for (const form of document.querySelectorAll("form[data-proof]")) {
       HTMLFormElement.prototype.submit.call(form)
     } catch (error) {
       output.textContent = error.message
+      submit.disabled = false
       delete form.dataset.busy
     }
   })
@@ -41,7 +44,12 @@ for (const button of document.querySelectorAll("[data-send]")) {
     const form = button.form
     const email = form.elements.email || form.elements.value
     if (!email.reportValidity()) return
-    const output = form.querySelector("output")
+    if (form.dataset.purpose === "register") {
+      for (const name of ["student_id", "name", "age", "privacy", "terms"]) {
+        if (!form.elements.namedItem(name).reportValidity()) return
+      }
+    }
+    const output = form.querySelector("[data-mail-status]")
     button.disabled = true
     output.textContent = messages.busy
     try {
