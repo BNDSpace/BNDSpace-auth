@@ -1,0 +1,12 @@
+# Optional BuildKit context populated by make offline-deps.
+x-cached: &cached
+  dockerfile: deploy/offline.Dockerfile
+  additional_contexts:
+    go_vendor: ${VENDOR_DIR:-../.scratch/auth-deps}
+services:
+  auth:
+    build: *cached
+  migrate:
+    build: *cached
+  test:
+    build: *cached

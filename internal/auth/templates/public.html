@@ -1,0 +1,60 @@
+{{define "public"}}<section>
+{{if eq .Page "login"}}
+<form method="post" action="/login" data-proof>{{template "csrf" .}}{{template "challenge" .}}
+<label>{{tr "login.id"}}<input required name="login" autocomplete="username" autofocus></label>
+<label>{{tr "password"}}<input type="password" required name="password" autocomplete="current-password"></label>
+<button>{{tr "login"}}</button><output></output></form>
+<nav><a href="/register">{{tr "register"}}</a><a href="/recover">{{tr "forgot"}}</a></nav>
+{{else if eq .Page "register"}}
+{{if .Token}}<p>{{tr "invitation.summary" (enum .Identity) (enum .Role)}}</p>{{end}}
+<form method="post" data-proof data-purpose="register" action="{{if .Token}}/invite{{else}}/register{{end}}">
+{{template "csrf" .}}{{template "agreementChecks" .}}
+{{if eq .Identity "student"}}{{template "student" .}}{{end}}
+{{template "nickname" .}}
+{{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{else}}
+<label>{{tr "email"}}<input type="email" name="email" autocomplete="email" required></label>{{template "code" .}}{{end}}
+{{template "password" .}}<button>{{tr "register.create"}}</button><output></output></form>
+{{else if eq .Page "reset"}}
+<form method="post" data-proof data-purpose="recover" action="{{if .Token}}/reset{{else}}/recover{{end}}">
+{{template "csrf" .}}
+{{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{else}}
+<label>{{tr "verified.email"}}<input type="email" name="email" required autocomplete="email"></label>{{template "code" .}}{{end}}
+{{template "password" .}}<button>{{tr "password.confirm"}}</button><output></output></form>
+{{else if eq .Page "agreements"}}
+<form method="post" action="/agreements">{{template "csrf" .}}{{template "challenge" .}}
+{{template "agreementChecks" .}}<button>{{tr "continue"}}</button></form>
+{{else if eq .Page "privacy"}}
+<small>{{tr "draft"}} · {{.Privacy}}</small><p>{{tr "privacy.accounts"}}</p>
+<p>{{tr "privacy.apps"}}</p>
+{{else if eq .Page "terms"}}
+<small>{{tr "draft"}} · {{.Terms}}</small><p>{{tr "terms.body"}}</p>
+{{else if eq .Page "consent"}}
+<p>{{tr "consent.request" .Consent.Client.Name .Consent.Client.ID}}</p>
+<ul>{{range .Consent.Scopes}}<li>{{scope .}}</li>{{end}}</ul>
+<p>{{tr "consent.revoke"}}</p>
+<form method="post" action="/consent">{{template "csrf" .}}<input type="hidden" name="consent_challenge" value="{{.Code}}">
+<button name="decision" value="accept">{{tr "consent.yes"}}</button><button class="quiet" name="decision" value="deny">{{tr "consent.no"}}</button></form>
+{{end}}</section>{{end}}
+
+{{define "account"}}
+<section><h2>{{.A.Nick}}</h2><p>{{.A.Email}} · {{enum .A.Identity}}</p>
+{{if and (eq .A.Identity "student") (not .A.StudentID)}}
+<h3>{{tr "student.complete"}}</h3><p>{{tr "student.required"}}</p>
+<form method="post" action="/rebind">{{template "csrf" .}}{{template "challenge" .}}{{template "student" .}}<button>{{tr "student.bind"}}</button></form>
+{{else}}<p>{{.A.Name}} {{.A.StudentID}} {{.A.Division}} {{if .A.Grade}}{{tr "grade.number" .A.Grade}} · {{enum .A.Enrollment}}{{end}}</p>{{end}}
+<small>{{tr "account.id"}}</small><code>{{.A.Sub}}</code></section>
+<section><h2>{{tr "security"}}</h2>
+<details><summary>{{tr "nickname.edit"}}</summary>{{template "editNick" .}}</details>
+<details><summary>{{tr "email.edit"}}</summary><form method="post" action="/update" data-purpose="email">{{template "old" .}}<input type="hidden" name="kind" value="email">
+<label>{{tr "email.new"}}<input type="email" required name="value"></label>{{template "code" .}}<button>{{tr "email.save"}}</button></form></details>
+<details><summary>{{tr "password.edit"}}</summary><form method="post" action="/update">{{template "old" .}}<input type="hidden" name="kind" value="password">
+<label>{{tr "password.new"}}<input type="password" name="value" required minlength="8" maxlength="128" autocomplete="new-password"></label><button>{{tr "password.save"}}</button></form></details>
+</section>
+<section><h2>{{tr "consent"}}</h2>{{range .Grants}}<h3>{{.Name}}</h3>{{range .Scopes}}<span class="tag">{{scope .}}</span>{{end}}
+<form method="post" action="/revoke">{{template "csrf" $}}<button class="quiet" name="id" value="{{.ID}}">{{tr "grant.revoke"}}</button></form>{{else}}<p>{{tr "grant.none"}}</p>{{end}}</section>
+<section><h2>{{tr "sessions"}}</h2>{{range .Sessions}}<p>{{if .Current}}{{tr "sessions.current"}}{{else}}{{tr "sessions.other"}}{{end}} · {{tr "session.start" (date .Start)}}<br><small>{{tr "session.expires" (date .End)}}</small></p>{{end}}
+<form method="post" action="/logout">{{template "csrf" .}}<button class="quiet" name="all" value="yes">{{tr "sessions.end"}}</button></form></section>
+{{end}}
+{{define "old"}}{{template "csrf" .}}<label>{{tr "password.current"}}<input type="password" name="old" autocomplete="current-password" required></label>{{end}}
+{{define "editNick"}}<form method="post" action="/update">{{template "old" .}}<input type="hidden" name="kind" value="nickname">
+<label>{{tr "nickname.new"}}<input name="value" minlength="3" maxlength="32" required></label><button>{{tr "nickname.save"}}</button></form>{{end}}

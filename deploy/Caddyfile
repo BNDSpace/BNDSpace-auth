@@ -1,0 +1,9 @@
+:80 {
+    @protocol path /oauth2/auth /oauth2/revoke /.well-known/*
+    handle @protocol {
+        reverse_proxy hydra:4444
+    }
+    handle {
+        reverse_proxy hydra:8080
+    }
+}

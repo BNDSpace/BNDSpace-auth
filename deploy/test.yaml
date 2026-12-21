@@ -1,0 +1,11 @@
+services:
+  mail:
+    ports: !reset []
+  caddy:
+    ports: !reset []
+  test:
+    environment:
+      SMTP_ADDR: mail:1025
+      SMTP_FROM: accounts@localhost
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""

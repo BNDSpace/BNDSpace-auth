@@ -1,0 +1,71 @@
+{{define "admin"}}
+{{if eq .Page "accounts"}}
+<section><form class="inline"><label>{{tr "accounts.query"}}<input name="q" value="{{.Q}}"></label><button>{{tr "accounts.search"}}</button></form></section>
+{{range .Items}}<section><h2>{{.Nick}} · {{.Name}}</h2><p>{{.Email}} · {{enum .Identity}} · {{enum .Role}} · {{enum .Status}} {{.StudentID}} {{enum .Enrollment}}</p>
+<code>{{.Sub}}</code>{{if ne .Sub $.A.Sub}}
+<details><summary>{{tr "accounts.manage"}}</summary><form method="post">{{template "csrf" $}}<input type="hidden" name="id" value="{{.Sub}}">
+<label>{{tr "action"}}<select name="action" required><option value="">{{tr "select"}}</option>
+{{if eq .Status "normal"}}<option value="ban">{{tr "ban"}}</option><option value="reset">{{tr "reset.link"}}</option>{{else}}<option value="unban">{{tr "unban"}}</option>{{end}}
+{{if .StudentID}}<option value="unbind">{{tr "unbind"}}</option>{{end}}
+{{if eq $.A.Role "dev"}}<option value="role">{{tr "role.change"}}</option>{{end}}<option value="delete">{{tr "delete"}}</option></select></label>
+{{if eq $.A.Role "dev"}}<label>{{tr "role.new"}}<select name="role"><option value="user">{{tr "user"}}</option>{{if eq .Identity "staff"}}<option value="admin">{{tr "role.admin"}}</option>{{end}}<option value="dev">{{tr "dev"}}</option></select></label>{{end}}
+{{template "confirm" .}}</form></details>{{end}}</section>{{else}}<section>{{tr "accounts.empty"}}</section>{{end}}
+{{if .After}}<a href="?q={{.Q}}&after={{.After}}">{{tr "next"}}</a>{{end}}
+{{else if eq .Page "invites"}}
+<section><h2>{{tr "staff.invite"}}</h2><form method="post">{{template "csrf" .}}
+<label>{{tr "name"}}<input name="name" required></label><label>{{tr "invite.email"}}<input name="email" type="email" required></label>
+<label>{{tr "invite.role"}}<select name="role"><option value="user">{{tr "user"}}</option>{{if eq .A.Role "dev"}}<option value="admin">{{tr "role.admin"}}</option><option value="dev">{{tr "dev"}}</option>{{end}}</select></label>
+{{template "confirm" .}}</form></section>
+<section><h2>{{tr "invite.pending"}}</h2>{{range .Items}}<details><summary>{{.Email}} · {{enum .Identity}} · {{enum .Role}}</summary>
+<p>{{tr "invite.expires" (date .End)}}</p><form method="post">{{template "csrf" $}}{{template "check" .}}<button class="quiet" name="id" value="{{.ID}}">{{tr "invite.cancel"}}</button></form></details>{{else}}{{tr "invite.empty"}}{{end}}</section>
+{{else if eq .Page "roster"}}
+<datalist id="grades">{{range $label,$grade:=.Labels}}<option value="{{$label}}">{{tr "grade.number" $grade}}</option>{{end}}</datalist>
+<section><form class="inline"><label>{{tr "roster.find"}}<input name="q" value="{{.Q}}"></label><label>{{tr "grade"}}<input type="number" name="grade" min="7" max="12" value="{{.Filter.Get "grade"}}"></label>
+<label>{{tr "division"}}<input name="division" value="{{.Filter.Get "division"}}"></label>
+<label>{{tr "enrollment"}}<select name="status"><option value="">{{tr "all"}}</option><option value="current" {{if eq (.Filter.Get "status") "current"}}selected{{end}}>{{tr "current"}}</option><option value="alumni" {{if eq (.Filter.Get "status") "alumni"}}selected{{end}}>{{tr "alumni"}}</option></select></label>
+<label>{{tr "link"}}<select name="bound"><option value="">{{tr "all"}}</option><option value="yes" {{if eq (.Filter.Get "bound") "yes"}}selected{{end}}>{{tr "linked"}}</option><option value="no" {{if eq (.Filter.Get "bound") "no"}}selected{{end}}>{{tr "unlinked"}}</option></select></label><button>{{tr "filter"}}</button></form>
+<details><summary>{{tr "roster.add"}}</summary><form method="post">{{template "csrf" .}}{{template "student" .}}
+<label>{{tr "roster.label"}}<input name="label" list="grades" required></label><input type="hidden" name="revision" value="0"><label>{{tr "enrollment"}}<select name="status"><option value="current">{{tr "current"}}</option><option value="alumni">{{tr "alumni"}}</option></select></label>{{template "confirm" .}}</form></details>
+<details><summary>{{tr "roster.import"}}</summary><form method="post" action="/admin/import" enctype="multipart/form-data">{{template "csrf" .}}
+<label>{{tr "roster.format"}}<input type="file" name="file" accept=".xls,.xlsx,.csv" required></label>
+<p>{{tr "roster.warn"}}</p>{{template "check" .}}<button>{{tr "roster.compare"}}</button></form></details></section>
+<section><table><thead><tr><th>{{tr "student"}}</th><th>{{tr "grade"}}</th><th>{{tr "status"}}</th><th>{{tr "account.label"}}</th><th>{{tr "maintain"}}</th></tr></thead><tbody>
+{{range .Items}}<tr><td>{{.Name}}<br><small>{{.StudentID}}</small></td><td>{{.Label}}</td><td>{{enum .Status}}{{if .Manual}} · {{tr "manual"}}{{end}}</td>
+<td>{{if .Sub}}{{tr "linked"}} · {{enum .Role}}{{else}}{{tr "unlinked"}}{{end}}</td><td><details><summary>{{tr "edit"}}</summary>
+<form method="post">{{template "csrf" $}}<input type="hidden" name="student_id" value="{{.StudentID}}"><input type="hidden" name="revision" value="{{.Revision}}">
+<label>{{tr "name"}}<input name="name" value="{{.Name}}" required></label><label>{{tr "roster.label"}}<input name="label" list="grades" value="{{.Label}}" required></label>
+<label>{{tr "status"}}<select name="status"><option value="current">{{tr "current"}}</option><option value="alumni" {{if eq .Status "alumni"}}selected{{end}}>{{tr "alumni"}}</option></select></label>
+{{template "confirm" .}}</form></details></td></tr>{{else}}<tr><td colspan="5">{{tr "roster.empty"}}</td></tr>{{end}}</tbody></table>
+{{if .Next}}<a href="{{.Next}}">{{tr "next"}}</a>{{end}}</section>
+{{else if eq .Page "preview"}}
+<section><p>{{tr "preview.notice"}}</p>
+{{range $k,$v:=.Preview.Stats}}<span class="tag">{{tr $k}} {{$v}}</span>{{end}}
+<form method="post" action="/admin/import">{{template "csrf" .}}<input type="hidden" name="preview" value="{{.ID}}">
+<table><thead><tr><th>{{tr "student_id"}}</th><th>{{tr "change"}}</th><th>{{tr "before"}}</th><th>{{tr "after"}}</th><th>{{tr "decision"}}</th></tr></thead>
+<tbody>{{range .Preview.Changes}}<tr><td>{{.Next.StudentID}} {{if .Old.Sub}}{{tr "linked"}} · {{enum .Old.Role}}{{end}}</td><td>{{tr .Kind}}</td>
+<td>{{.Old.Name}} {{.Old.Label}} {{enum .Old.Status}}</td><td>{{.Next.Name}} {{.Next.Label}} {{enum .Next.Status}}</td>
+<td>{{if .Conflict}}<select name="{{.Old.ID}}" required><option value="">{{tr "decision.required"}}</option><option value="keep">{{tr "decision.keep"}}</option><option value="take">{{tr "decision.take"}}</option></select>{{end}}</td></tr>{{else}}<tr><td colspan="5">{{tr "preview.same"}}</td></tr>{{end}}</tbody></table>
+{{template "check" .}}<button name="action" value="commit">{{tr "preview.commit"}}</button></form>
+<form method="post" action="/admin/import">{{template "csrf" .}}<input type="hidden" name="confirm" value="yes"><input type="hidden" name="preview" value="{{.ID}}"><button class="quiet" name="action" value="cancel">{{tr "preview.cancel"}}</button></form></section>
+{{else if eq .Page "audit"}}
+<section><form class="inline"><label>{{tr "audit.find"}}<input name="q" value="{{.Q}}"></label><button>{{tr "search"}}</button></form>
+<table><thead><tr><th>{{tr "time"}}</th><th>{{tr "audit.target"}}</th><th>{{tr "audit.action"}}</th><th>{{tr "audit.detail"}}</th></tr></thead><tbody>{{range .Items}}
+<tr><td>{{date .CreatedAt.Time}}</td><td><code>{{.Actor}}</code> → <code>{{.Target}}</code></td><td>{{.Action}} · {{enum .Result}}</td><td>{{join .Fields " · "}} {{.Reason}}</td></tr>{{end}}</tbody></table>
+{{if .Before}}<a href="?q={{.Q}}&before={{.Before}}">{{tr "next"}}</a>{{end}}</section>
+{{else if eq .Page "clients"}}
+<section><nav><a href="/admin/clients">{{tr "client.add"}}</a>{{range .Items}}<a href="?id={{.ID}}">{{.Name}} · {{.ID}}{{if not .Enabled}}{{tr "client.disabled"}}{{end}}</a>{{end}}</nav></section>
+<section><form method="post">{{template "csrf" .}}{{with .Client}}
+<label>{{tr "client.id"}}<input name="id" value="{{.ID}}" {{if .ID}}readonly{{end}} required></label><label>{{tr "client.name"}}<input name="name" value="{{.Name}}" required></label>
+<label>{{tr "client.redirect"}}<textarea name="redirects" required>{{join .Redirects "\n"}}</textarea></label>
+{{if .ID}}<p>{{if .Public}}{{tr "client.public"}}<input type="hidden" name="public" value="yes">{{else}}{{tr "client.confidential"}}{{end}}</p>
+{{else}}<label class="tick"><input type="checkbox" name="public" value="yes">{{tr "client.public"}}</label>{{end}}
+<h3>{{tr "client.scopes"}}</h3>{{range $key,$name:=$.Scopes}}
+<label class="tick"><input type="checkbox" name="scope" value="{{$key}}" {{if eq $key "openid"}}checked disabled{{else if contains $.Client.Scopes $key}}checked{{end}}>{{scope $key}} · {{$key}}</label>{{end}}
+<h3>{{tr "client.permissions"}}</h3>
+<label class="tick"><input type="checkbox" name="trusted" value="yes" {{if .Trusted}}checked{{end}}>{{tr "client.trust"}}</label>
+<label class="tick"><input type="checkbox" name="enabled" value="yes" {{if .Enabled}}checked{{end}}>{{tr "client.enable"}}</label>
+{{if and .ID (not .Public)}}<label class="tick"><input type="checkbox" name="rotate" value="yes">{{tr "client.rotate"}}</label>{{end}}{{end}}
+{{template "check" .}}<button>{{tr "client.save"}}</button></form></section>
+{{else if eq .Page "settings"}}
+<section><form method="post">{{template "csrf" .}}<label>{{tr "registration"}}<select name="registration"><option value="open">{{tr "open"}}</option><option value="closed" {{if eq .Mode "closed"}}selected{{end}}>{{tr "closed"}}</option></select></label>{{template "confirm" .}}</form></section>
+{{end}}{{end}}

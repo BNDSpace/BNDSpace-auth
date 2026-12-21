@@ -1,0 +1,11 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: internal/store/migrations
+    queries: internal/store/queries.sql
+    gen:
+      go:
+        out: internal/store
+        package: store
+        sql_package: pgx/v5
+        omit_unused_structs: true

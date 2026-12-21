@@ -1,0 +1,99 @@
+name: bndspace-auth
+x-hydra: &hydra
+  image: oryd/hydra:v26.2.0
+  user: "${LOCAL_UID}:${LOCAL_GID}"
+  secrets: [{source: hydra_config, target: hydra.yml}]
+x-app: &app
+  image: ${COMPOSE_PROJECT_NAME}-app:dev
+  build: .
+  user: "${LOCAL_UID}:${LOCAL_GID}"
+  env_file: .env.bndspace-auth
+  environment: &env
+    ORIGIN: http://localhost:8787
+    REDIS_URL: redis://redis:6379/2
+    APP_SECRET_FILE: /run/secrets/app
+    PGHOST: postgres
+    PGDATABASE: bndspace_auth
+    PGUSER: auth_runtime
+    PGPASSWORD_FILE: /run/secrets/auth_password
+    PGSSLMODE: disable
+    HYDRA_ADMIN: http://127.0.0.1:4445
+    HYDRA_PUBLIC: http://127.0.0.1:4444
+  secrets: [app, auth_password]
+services:
+  postgres:
+    image: postgres:18.6
+    environment:
+      POSTGRES_USER: postgres
+    entrypoint: ["/bin/sh","/auth-entry.sh"]
+    secrets: [postgres, auth_password, owner_password, hydra_password]
+    volumes:
+      - data:/var/lib/postgresql
+      - ./deploy/postgres.sh:/auth-entry.sh:ro
+      - ./deploy/init-db.sh:/docker-entrypoint-initdb.d/auth.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "postgres"]
+      interval: 2s
+      retries: 30
+  redis:
+    image: redis:7.4.11
+    command: redis-server --maxmemory 128mb --maxmemory-policy noeviction --appendonly yes
+  mail:
+    image: axllent/mailpit:v1.27.8
+    ports: ["127.0.0.1:8788:8025"]
+  hydra-migrate:
+    <<: *hydra
+    depends_on:
+      postgres: {condition: service_healthy}
+    command: migrate sql -c /run/secrets/hydra.yml -e --yes
+  hydra:
+    <<: *hydra
+    depends_on:
+      hydra-migrate: {condition: service_completed_successfully}
+    command: serve all -c /run/secrets/hydra.yml --dev
+  migrate:
+    <<: *app
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      <<: *env
+      PGUSER: auth_owner
+      PGPASSWORD_FILE: /run/secrets/owner_password
+    secrets: [owner_password]
+    command: migrate
+  auth:
+    <<: *app
+    network_mode: service:hydra
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_started}
+      hydra: {condition: service_started}
+      mail: {condition: service_started}
+  caddy:
+    image: caddy:2.10.2-alpine
+    depends_on: [auth]
+    ports: ["127.0.0.1:8787:80"]
+    volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro"]
+  test:
+    <<: *app
+    image: ${COMPOSE_PROJECT_NAME}-tests:dev
+    build: {context: ., target: test}
+    profiles: [test]
+    secrets: [app, auth_password, owner_password]
+    network_mode: service:hydra
+    depends_on: [auth]
+    environment:
+      <<: *env
+      AUTH_INTEGRATION: "1"
+      GOCACHE: /tmp/go-cache
+volumes:
+  data:
+secrets:
+  postgres: {file: .secrets/postgres}
+  auth_password: {file: .secrets/auth_password}
+  owner_password: {file: .secrets/owner_password}
+  hydra_password: {file: .secrets/hydra_password}
+  hydra_config:
+    file: .secrets/hydra.yml
+    name: hydra.yml
+  app: {file: .secrets/app}

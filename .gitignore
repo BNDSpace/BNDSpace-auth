@@ -1,0 +1,6 @@
+/.secrets/
+/.env*
+!/.env.example
+/bndspace-auth
+*.test
+/coverage.out
