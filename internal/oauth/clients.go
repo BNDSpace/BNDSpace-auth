@@ -27,25 +27,32 @@ func New(directory *accounts.Directory, q *store.Database, upstream *hydra.Clien
 	return &Service{accounts: directory, db: q, upstream: upstream, revocations: revocations, ttlSeconds: ttlSeconds}
 }
 
-type Client = store.ClientsRow
+// ClientConfig contains only user-supplied registration fields.
+// The persisted revision and sync state belong to the publication workflow.
+type ClientConfig struct {
+	ID, Name          string
+	Public            bool
+	Redirects, Scopes []string
+	Trusted, Enabled  bool
+}
 
-func (s *Service) Clients(ctx context.Context, viewer accounts.Account, id string) ([]Client, Client, error) {
+func (s *Service) Clients(ctx context.Context, viewer accounts.Account, id string) ([]store.ClientsRow, store.ClientsRow, error) {
 	if !viewer.Developer() {
-		return nil, Client{}, problem.Denied
+		return nil, store.ClientsRow{}, problem.Denied
 	}
 	list, err := s.db.Clients(ctx)
 	if err != nil {
-		return nil, Client{}, err
+		return nil, store.ClientsRow{}, err
 	}
 	if id == "" {
-		return list, Client{Enabled: true}, nil
+		return list, store.ClientsRow{Enabled: true}, nil
 	}
 	for _, c := range list {
 		if c.ID == id {
 			return list, c, nil
 		}
 	}
-	return nil, Client{}, problem.Expired
+	return nil, store.ClientsRow{}, problem.Expired
 }
 
 var ScopeNames = map[string]string{
@@ -75,7 +82,7 @@ func union(a, b []string) []string {
 
 var clientID = regexp.MustCompile(`^[a-zA-Z0-9_-]{2,64}$`)
 
-func validateClient(c Client) error {
+func validateClient(c ClientConfig) error {
 	if !clientID.MatchString(c.ID) || !accounts.ValidName(c.Name) || len(c.Redirects) == 0 || !slices.Contains(c.Scopes, "openid") {
 		return problem.Invalid
 	}
@@ -94,7 +101,7 @@ func validateClient(c Client) error {
 	return nil
 }
 
-func (s *Service) SaveClient(ctx context.Context, key string, c Client, rotate bool) (string, error) {
+func (s *Service) SaveClient(ctx context.Context, key string, c ClientConfig, rotate bool) (string, error) {
 	c.Scopes = union([]string{"openid"}, c.Scopes)
 	if err := validateClient(c); err != nil {
 		return "", err

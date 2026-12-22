@@ -144,7 +144,7 @@ func TestOIDC(t *testing.T) {
 	student := roster.Entry{StudentID: "00123456", RealName: "小北", Label: "初二", RosterStatus: "current"}
 	check(t, s.Roster.Edit(ctx, accounts.Digest(raw), student, 0))
 	dev, key := invite(t, s, "", "student", "dev")
-	c := oauth.Client{ID: "test_" + accounts.Random()[:12], Name: "测试客户端", Public: true, Redirects: []string{"https://app.example.org/cb"}, Scopes: []string{"openid", "profile", "real_name", "offline_access"}, Enabled: true, Trusted: true}
+	c := oauth.ClientConfig{ID: "test_" + accounts.Random()[:12], Name: "测试客户端", Public: true, Redirects: []string{"https://app.example.org/cb"}, Scopes: []string{"openid", "profile", "real_name", "offline_access"}, Enabled: true, Trusted: true}
 	_, err := s.OAuth.SaveClient(ctx, key, c, false)
 	check(t, err)
 	t.Cleanup(func() { s.config.Hydra.DeleteClient(context.Background(), c.ID) })

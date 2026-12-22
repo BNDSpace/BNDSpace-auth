@@ -20,8 +20,8 @@ import (
 	"bndspace-auth/internal/store"
 )
 
-func newClient() oauth.Client {
-	return oauth.Client{ID: "sync_" + accounts.Random()[:12], Name: "Example", Public: true, Enabled: true, Redirects: []string{"https://app.example.org/callback"}}
+func newClient() oauth.ClientConfig {
+	return oauth.ClientConfig{ID: "sync_" + accounts.Random()[:12], Name: "Example", Public: true, Enabled: true, Redirects: []string{"https://app.example.org/callback"}}
 }
 
 func TestClientSyncDoesNotBlockWrites(t *testing.T) {
@@ -96,13 +96,13 @@ func TestClientRetryAndReconciliation(t *testing.T) {
 	defer offline.Close()
 	hydra := s.config.Hydra
 	adminURL := hydra.Admin
-	pending := func(c oauth.Client) oauth.Client {
+	pending := func(c oauth.ClientConfig) store.ClientsRow {
 		t.Helper()
 		_, state, err := s.OAuth.Clients(ctx, dev, c.ID)
 		check(t, err)
 		return state
 	}
-	due := func(c oauth.Client) {
+	due := func(c oauth.ClientConfig) {
 		t.Helper()
 		_, err := s.DB.Exec(ctx, "UPDATE clients SET retry_at=now() WHERE id=$1", c.ID)
 		check(t, err)
@@ -151,6 +151,15 @@ func TestClientRetryAndReconciliation(t *testing.T) {
 	hydra.Admin = offline.URL
 	if value, err := s.OAuth.SaveClient(ctx, key, private, true); err == nil || value != "" || !pending(private).NeedsSecret {
 		t.Fatal("failed rotation did not preserve pending state")
+	}
+	// A configuration-only save must carry the pending rotation forward.
+	private.Name = "New display name"
+	if secret, err := s.OAuth.SaveClient(ctx, key, private, false); !errors.Is(err, problem.Key("errors.clientPending")) || secret != "" {
+		t.Fatal("configuration edit lost the pending rotation")
+	}
+	state := pending(private)
+	if state.Name != private.Name || !state.Pending || !state.NeedsSecret {
+		t.Fatal("editing configuration overwrote sync state")
 	}
 	hydra.Admin = adminURL
 	rotated, err := s.OAuth.SaveClient(ctx, key, private, false)

@@ -111,7 +111,7 @@ func (w *web) settingsPage(c *echo.Context) error {
 func (w *web) clientsPage(c *echo.Context) error {
 	ctx, f := c.Request().Context(), fields(c)
 	if c.Request().Method == "POST" {
-		client := oauth.Client{ID: f("id"), Name: f("name"), Public: f("public") == "yes", Trusted: f("trusted") == "yes",
+		client := oauth.ClientConfig{ID: f("id"), Name: f("name"), Public: f("public") == "yes", Trusted: f("trusted") == "yes",
 			Enabled: f("enabled") == "yes", Scopes: c.Request().PostForm["scope"], Redirects: strings.Fields(f("redirects"))}
 		secret, err := w.OAuth.SaveClient(ctx, sessionKey(c), client, f("rotate") == "yes")
 		if err != nil {
