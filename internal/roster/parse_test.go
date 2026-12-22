@@ -1,13 +1,9 @@
 package roster
 
 import (
-	"bytes"
-	"fmt"
-	"strings"
 	"testing"
 
-	"github.com/extrame/xls"
-	"github.com/xuri/excelize/v2"
+	"bndspace-auth/internal/testsheet"
 )
 
 func check(t *testing.T, err error) {
@@ -19,25 +15,7 @@ func check(t *testing.T, err error) {
 
 func TestRosterFormats(t *testing.T) {
 	data := [][]string{{"学号", "姓名", "年级"}, {"00123456", "小北", "北校区初二"}, {"00987654", "小南", "国际部高三Grade12"}}
-	old := xls.NewWorkBook()
-	sh, err := old.AddSheet("学生")
-	check(t, err)
-	f := excelize.NewFile()
-	defer f.Close()
-	var b bytes.Buffer
-	for i, row := range data {
-		check(t, f.SetSheetRow("Sheet1", fmt.Sprintf("A%d", i+1), &row))
-		for j, v := range row {
-			check(t, sh.SetString(i, j, v))
-		}
-		b.WriteString(strings.Join(row, ",") + "\n")
-	}
-	modern, err := f.WriteToBuffer()
-	check(t, err)
-	var legacy bytes.Buffer
-	_, err = old.WriteTo(&legacy)
-	check(t, err)
-	for ext, raw := range map[string][]byte{".xlsx": modern.Bytes(), ".xls": legacy.Bytes(), ".csv": b.Bytes()} {
+	for ext, raw := range map[string][]byte{".xlsx": testsheet.XLSX(t, data...), ".xls": testsheet.XLS(t, data...)} {
 		t.Run(ext, func(t *testing.T) {
 			in, err := Parse(raw, ext)
 			check(t, err)
@@ -46,9 +24,19 @@ func TestRosterFormats(t *testing.T) {
 			}
 		})
 	}
-	for _, bad := range []string{"", "学号,姓名,年级\n", "学号,姓名,年级\n2345,王,初二", "学号,姓名,年级\n00112233,张,未知", b.String() + "00123456,重名,初二"} {
-		if _, err = Parse([]byte(bad), ".csv"); err == nil {
-			t.Fatal("invalid snapshot accepted")
-		}
+	if _, err := Parse([]byte("学号,姓名,年级\n00123456,小北,初二"), ".csv"); err == nil {
+		t.Fatal("CSV accepted")
+	}
+	for name, rows := range map[string][][]string{
+		"empty": nil, "headers": data[:1],
+		"short id":      {data[0], {"2345", "王", "初二"}},
+		"unknown grade": {data[0], {"00112233", "张", "未知"}},
+		"duplicate id":  {data[0], data[1], {"00123456", "重名", "初二"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Parse(testsheet.XLSX(t, rows...), ".xlsx"); err == nil {
+				t.Fatal("invalid snapshot accepted")
+			}
+		})
 	}
 }

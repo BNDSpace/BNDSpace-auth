@@ -35,7 +35,7 @@
     <summary>{{tr "roster.import"}}</summary>
     <form method="post" action="/admin/import" enctype="multipart/form-data">
       {{template "csrf" .}}
-      <label>{{tr "roster.format"}}<input type="file" name="file" accept=".xls,.xlsx,.csv" required></label>
+      <label>{{tr "roster.format"}}<input type="file" name="file" accept=".xls,.xlsx" required></label>
       <p>{{tr "roster.warn"}}</p>
       {{template "check" .}}
       <button>{{template "icon" "file-upload"}}{{tr "roster.compare"}}</button>

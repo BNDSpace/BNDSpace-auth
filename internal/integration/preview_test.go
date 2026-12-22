@@ -8,6 +8,7 @@ import (
 	"bndspace-auth/internal/accounts"
 	"bndspace-auth/internal/problem"
 	"bndspace-auth/internal/roster"
+	"bndspace-auth/internal/testsheet"
 )
 
 func TestRosterPreviewLifecycle(t *testing.T) {
@@ -18,7 +19,7 @@ func TestRosterPreviewLifecycle(t *testing.T) {
 	check(t, s.Roster.Edit(ctx, key, entry, 0))
 	preview := func() roster.Preview {
 		t.Helper()
-		p, err := s.Roster.Preview(ctx, key, []byte("学号,姓名,年级\n00000011,Sample,初二\n"), ".csv")
+		p, err := s.Roster.Preview(ctx, key, testsheet.XLSX(t, []string{"学号", "姓名", "年级"}, []string{"00000011", "Sample", "初二"}), ".xlsx")
 		check(t, err)
 		if len(p.Changes) != 1 || !p.Changes[0].Conflict {
 			t.Fatal("expected one manual conflict")
@@ -72,7 +73,7 @@ func TestRosterPreviewLifecycle(t *testing.T) {
 func TestRosterPreviewSurvivesCommitRollback(t *testing.T) {
 	s, raw, dev := fixture(t)
 	ctx, key := t.Context(), accounts.Digest(raw)
-	p, err := s.Roster.Preview(ctx, key, []byte("学号,姓名,年级\n00000011,Sample,初二\n"), ".csv")
+	p, err := s.Roster.Preview(ctx, key, testsheet.XLSX(t, []string{"学号", "姓名", "年级"}, []string{"00000011", "Sample", "初二"}), ".xlsx")
 	check(t, err)
 
 	// All statements succeed. PostgreSQL rejects only the final COMMIT.

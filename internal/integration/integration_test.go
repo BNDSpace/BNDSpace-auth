@@ -27,6 +27,7 @@ import (
 	"bndspace-auth/internal/problem"
 	"bndspace-auth/internal/roster"
 	"bndspace-auth/internal/store"
+	"bndspace-auth/internal/testsheet"
 	"bndspace-auth/internal/web"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -385,20 +386,36 @@ func TestRosterForm(t *testing.T) {
 		h.ServeHTTP(out, r)
 		return out
 	}
-	var b bytes.Buffer
-	m := multipart.NewWriter(&b)
-	check(t, m.WriteField("csrf", csrf))
-	check(t, m.WriteField("confirm", "yes"))
-	part, err := m.CreateFormFile("file", "snapshot.csv")
+	upload := func(filename string, data []byte) *httptest.ResponseRecorder {
+		t.Helper()
+		var b bytes.Buffer
+		m := multipart.NewWriter(&b)
+		check(t, m.WriteField("csrf", csrf))
+		check(t, m.WriteField("confirm", "yes"))
+		part, err := m.CreateFormFile("file", filename)
+		check(t, err)
+		_, err = part.Write(data)
+		check(t, err)
+		check(t, m.Close())
+		r := httptest.NewRequest("POST", "/admin/import", &b)
+		r.Header.Set("Content-Type", m.FormDataContentType())
+		return submit(r)
+	}
+	if upload("snapshot.csv", []byte("学号,姓名,年级\n00123456,示例学生,高三")).Code != 400 {
+		t.Fatal("CSV accepted")
+	}
+	data := [][]string{{"student_id", "name", "grade_label"}, {"00123456", "示例学生", "高三"}}
+	legacy := upload("snapshot.xls", testsheet.XLS(t, data...))
+	preview := upload("snapshot.xlsx", testsheet.XLSX(t, data...))
+	for _, p := range []*httptest.ResponseRecorder{legacy, preview} {
+		if p.Code != 200 || !strings.Contains(p.Body.String(), "示例学生") {
+			t.Fatalf("expected a rendered preview, got %d", p.Code)
+		}
+	}
+	before, err := s.Roster.List(t.Context(), dev, roster.Filter{})
 	check(t, err)
-	_, err = part.Write([]byte("学号,姓名,年级\n00123456,示例学生,高三"))
-	check(t, err)
-	check(t, m.Close())
-	r := httptest.NewRequest("POST", "/admin/import", &b)
-	r.Header.Set("Content-Type", m.FormDataContentType())
-	preview := submit(r)
-	if preview.Code != 200 || !strings.Contains(preview.Body.String(), "示例学生") {
-		t.Fatalf("expected a rendered preview, got %d", preview.Code)
+	if len(before) != 0 {
+		t.Fatal("upload changed the roster before confirmation")
 	}
 	id := field(preview, "preview")
 	form := url.Values{"csrf": {csrf}, "confirm": {"yes"}, "preview": {id}, "action": {"commit"}}

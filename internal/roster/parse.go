@@ -2,11 +2,9 @@ package roster
 
 import (
 	"bytes"
-	"encoding/csv"
 	"fmt"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"bndspace-auth/internal/accounts"
 	"bndspace-auth/internal/problem"
@@ -57,11 +55,6 @@ func (e *Entry) normalize() error {
 
 func sheet(data []byte, ext string) (rows [][]string, err error) {
 	switch ext {
-	case ".csv":
-		if !utf8.Valid(data) {
-			return nil, problem.BadSheet
-		}
-		return csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf}))).ReadAll()
 	case ".xlsx":
 		f, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{UnzipSizeLimit: 64 << 20, UnzipXMLSizeLimit: 8 << 20})
 		if err != nil {

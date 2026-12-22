@@ -15,6 +15,7 @@ import (
 	"bndspace-auth/internal/problem"
 	"bndspace-auth/internal/roster"
 	"bndspace-auth/internal/store"
+	"bndspace-auth/internal/testsheet"
 	"bndspace-auth/internal/web"
 
 	altcha "github.com/altcha-org/altcha-lib-go"
@@ -59,8 +60,8 @@ func TestRosterAndRoles(t *testing.T) {
 	_, adminKey := invite(t, s, key, "staff", "admin")
 	student := roster.Entry{StudentID: "00123456", RealName: "小北", Label: "初二", RosterStatus: "current"}
 	check(t, s.Roster.Edit(ctx, adminKey, student, 0))
-	snapshot := []byte("学号,姓名,年级\n00123456,小北,初二\n00123457,同学乙,高一")
-	p, err := s.Roster.Preview(ctx, adminKey, snapshot, ".csv")
+	snapshot := testsheet.XLSX(t, []string{"学号", "姓名", "年级"}, []string{"00123456", "小北", "初二"}, []string{"00123457", "同学乙", "高一"})
+	p, err := s.Roster.Preview(ctx, adminKey, snapshot, ".xlsx")
 	check(t, err)
 	dev, dk := invite(t, s, "", "student", "dev")
 	if !dev.Manager() {
@@ -69,7 +70,7 @@ func TestRosterAndRoles(t *testing.T) {
 	if err = s.Roster.Import(ctx, adminKey, p.ID, nil); !errors.Is(err, problem.Stale) {
 		t.Fatalf("expected stale preview, got %v", err)
 	}
-	p, err = s.Roster.Preview(ctx, adminKey, snapshot, ".csv")
+	p, err = s.Roster.Preview(ctx, adminKey, snapshot, ".xlsx")
 	check(t, err)
 	check(t, s.Roster.Import(ctx, adminKey, p.ID, nil))
 	for _, action := range []string{"reset", "unbind", "ban", "delete", "role"} {
@@ -83,8 +84,8 @@ func TestRosterAndRoles(t *testing.T) {
 	student.Label = "初三"
 	check(t, s.Roster.Edit(ctx, adminKey, student, 2))
 	check(t, s.Roster.Edit(ctx, adminKey, roster.Entry{StudentID: "00123458", RealName: "同学丙", Label: "高一", RosterStatus: "current"}, 0))
-	upload := []byte("学号,姓名,年级\n00123459,同学丁,高一")
-	p, err = s.Roster.Preview(ctx, adminKey, upload, ".csv")
+	upload := testsheet.XLSX(t, []string{"学号", "姓名", "年级"}, []string{"00123459", "同学丁", "高一"})
+	p, err = s.Roster.Preview(ctx, adminKey, upload, ".xlsx")
 	check(t, err)
 	if p.Stats["diff.conflict"] != 2 || p.Stats["diff.dev"] != 1 {
 		t.Fatal(p.Stats)
