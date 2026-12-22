@@ -9,6 +9,7 @@ import (
 	"os/user"
 	"strings"
 
+	"bndspace-auth/internal/accounts"
 	"bndspace-auth/internal/admin"
 	"bndspace-auth/internal/app"
 	"bndspace-auth/internal/auth"
@@ -29,7 +30,7 @@ func operatorID(who string) string {
 	return operator + "/" + who
 }
 
-func operate(ctx context.Context, s *app.App, name string, in *os.File, out io.Writer) error {
+func operate(ctx context.Context, directory *accounts.Directory, name string, in *os.File, out io.Writer) error {
 	scanner := bufio.NewScanner(in)
 	read := func(label string) (string, error) {
 		fmt.Fprint(out, label, " > ")
@@ -67,13 +68,13 @@ func operate(ctx context.Context, s *app.App, name string, in *os.File, out io.W
 			return inputError("could not read password from terminal")
 		}
 		reg.Password = string(pass)
-		return s.Auth.Bootstrap(ctx, operator, reg)
+		return auth.Bootstrap(ctx, directory, operator, reg)
 	case "grant-dev", "revoke-dev":
 		target, err := read("Target account sub")
 		if err != nil {
 			return err
 		}
-		return s.Admin.OperatorPrivilege(ctx, operator, target, name == "grant-dev")
+		return admin.OperatorPrivilege(ctx, directory, operator, target, name == "grant-dev")
 	case "invite-dev":
 		var invite admin.Invite
 		if invite.Identity, err = read("Identity (student / staff)"); err != nil {
@@ -87,8 +88,13 @@ func operate(ctx context.Context, s *app.App, name string, in *os.File, out io.W
 				return err
 			}
 		}
+		mail, err := app.LoadMail()
+		if err != nil {
+			return err
+		}
+		inviter := admin.NewInviter(directory, mail.Origin, mail.Send)
 		locale := i18n.Environment(os.Getenv("LANG"))
-		return s.Admin.InviteDev(i18n.With(ctx, locale), operator, invite)
+		return inviter.InviteDev(i18n.With(ctx, locale), operator, invite)
 	default:
 		return inputError("unknown operator command")
 	}

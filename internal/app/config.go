@@ -40,11 +40,11 @@ func Database(ctx context.Context) (*pgxpool.Pool, error) {
 }
 
 type Config struct {
-	Origin, Secret string
-	TTL            time.Duration
-	Redis          *redis.Client
-	Hydra          *hydra.Client
-	Send           func(to, body string) error
+	Mail
+	Secret string
+	TTL    time.Duration
+	Redis  *redis.Client
+	Hydra  *hydra.Client
 }
 
 func Load() (*Config, error) {
@@ -56,9 +56,9 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	origin := os.Getenv("ORIGIN")
-	if !strings.HasPrefix(origin, "https://") && !strings.HasPrefix(origin, "http://localhost:") {
-		return nil, errors.New("ORIGIN must be HTTPS or localhost")
+	mail, err := LoadMail()
+	if err != nil {
+		return nil, err
 	}
 	ttl := 7 * 24 * time.Hour
 	if v := os.Getenv("SESSION_TTL"); v != "" {
@@ -68,20 +68,33 @@ func Load() (*Config, error) {
 		}
 	}
 
-	return &Config{Redis: redis.NewClient(opt), Secret: key, Origin: origin, TTL: ttl,
-		Hydra: &hydra.Client{Admin: os.Getenv("HYDRA_ADMIN"), Public: os.Getenv("HYDRA_PUBLIC")}, Send: sendMail}, nil
+	return &Config{Redis: redis.NewClient(opt), Secret: key, Mail: mail, TTL: ttl,
+		Hydra: &hydra.Client{Admin: os.Getenv("HYDRA_ADMIN"), Public: os.Getenv("HYDRA_PUBLIC")}}, nil
 }
 
-func sendMail(to, body string) error {
+type Mail struct {
+	Origin string
+	Send   func(to, body string) error
+}
+
+// LoadMail is shared by serve and invite-dev. Validate the delivery settings
+// before creating a pending invitation.
+func LoadMail() (Mail, error) {
+	origin := os.Getenv("ORIGIN")
+	if !strings.HasPrefix(origin, "https://") && !strings.HasPrefix(origin, "http://localhost:") {
+		return Mail{}, errors.New("ORIGIN must be HTTPS or localhost")
+	}
 	addr, from, user := os.Getenv("SMTP_ADDR"), os.Getenv("SMTP_FROM"), os.Getenv("SMTP_USER")
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		return err
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || host == "" || port == "" || from == "" {
+		return Mail{}, errors.New("SMTP_ADDR and SMTP_FROM are required")
 	}
 	var auth smtp.Auth
 	if user != "" {
 		auth = smtp.PlainAuth("", user, os.Getenv("SMTP_PASSWORD"), host)
 	}
-	msg := "From: " + from + "\r\nTo: " + to + "\r\nSubject: BNDSpace Auth\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n" + body + "\r\n"
-	return smtp.SendMail(addr, auth, from, []string{to}, []byte(msg))
+	return Mail{Origin: origin, Send: func(to, body string) error {
+		msg := "From: " + from + "\r\nTo: " + to + "\r\nSubject: BNDSpace Auth\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n" + body + "\r\n"
+		return smtp.SendMail(addr, auth, from, []string{to}, []byte(msg))
+	}}, nil
 }

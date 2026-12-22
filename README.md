@@ -52,7 +52,15 @@ make LOCAL_DEPS=1 test
 
 直接运行 `bndspace-auth` 等同于 `bndspace-auth serve`。用 `bndspace-auth --help` 列出全部命令，用 `bndspace-auth grant-dev --help` 或 `bndspace-auth help grant-dev` 查看单条命令的说明。查看帮助无需配置环境变量或连接数据库。
 
-运维命令通过交互提示收集输入。未知命令或多余参数会在连接数据库前退出，退出码为 `2`。执行失败时退出码为 `1`，成功或查看帮助时为 `0`。
+| 命令 | 所需依赖 |
+| --- | --- |
+| `help` | 无 |
+| `migrate` | PostgreSQL，使用迁移角色 |
+| `bootstrap-dev`、`grant-dev`、`revoke-dev` | PostgreSQL，使用运行角色 |
+| `invite-dev` | PostgreSQL、`ORIGIN`、`SMTP_ADDR` 和 `SMTP_FROM`，按需配置 SMTP 认证 |
+| `serve` | 完整服务配置，包括 PostgreSQL、Redis、Hydra、应用密钥、Origin 和邮件 |
+
+上表适用于直接调用二进制文件。开发环境的 `make` 运维命令通过 Compose 在运行中的 `auth` 容器执行。运维命令通过交互提示收集输入。未知命令或多余参数会在连接数据库前退出，退出码为 `2`。执行失败时退出码为 `1`，成功或查看帮助时为 `0`。
 
 ## 账号规则
 

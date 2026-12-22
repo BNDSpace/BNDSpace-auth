@@ -101,8 +101,8 @@ func fixture(t *testing.T) (*testApp, string, accounts.Account) {
 	passphrase := accounts.Random()
 	s.password = passphrase
 	reg := auth.Registration{Nickname: "operator", RealName: "测试人员", Email: "owner@example.org", Password: passphrase}
-	check(t, s.Auth.Bootstrap(ctx, "test", reg))
-	if s.Auth.Bootstrap(ctx, "test", reg) == nil {
+	check(t, auth.Bootstrap(ctx, s.Accounts, "test", reg))
+	if auth.Bootstrap(ctx, s.Accounts, "test", reg) == nil {
 		t.Fatal("duplicate bootstrap")
 	}
 	raw, err := s.Auth.Login(ctx, "Operator", passphrase)

@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"bndspace-auth/internal/accounts"
 	"bndspace-auth/internal/app"
 	"bndspace-auth/internal/problem"
 	"bndspace-auth/internal/store"
@@ -49,17 +50,17 @@ func run(parent context.Context, name string) error {
 	if name == "migrate" {
 		return store.Migrate(ctx, db)
 	}
+	if name != "serve" {
+		directory := accounts.New(store.Open(db))
+		return operate(ctx, directory, name, os.Stdin, os.Stdout)
+	}
 	cfg, err := app.Load()
 	if err != nil {
 		return err
 	}
 	defer cfg.Redis.Close()
-	s := app.New(db, cfg)
-	if name == "serve" {
-		if err = cfg.Redis.Ping(ctx).Err(); err != nil {
-			return err
-		}
-		return serve(ctx, s)
+	if err = cfg.Redis.Ping(ctx).Err(); err != nil {
+		return err
 	}
-	return operate(ctx, s, name, os.Stdin, os.Stdout)
+	return serve(ctx, app.New(db, cfg))
 }

@@ -11,15 +11,13 @@ import (
 )
 
 type Service struct {
-	directory   *accounts.Directory
+	*Inviter
 	db          *store.Queries
 	revocations *revocation.Queue
-	origin      string
-	send        func(to, body string) error
 }
 
 func New(directory *accounts.Directory, db *store.Queries, revocations *revocation.Queue, origin string, send func(string, string) error) *Service {
-	return &Service{directory: directory, db: db, revocations: revocations, origin: origin, send: send}
+	return &Service{Inviter: NewInviter(directory, origin, send), db: db, revocations: revocations}
 }
 
 type Action struct{ Target, Action, Privilege string }
@@ -34,7 +32,7 @@ func (s *Service) Apply(ctx context.Context, key string, input Action) (link str
 	return
 }
 
-func (s *Service) OperatorPrivilege(ctx context.Context, op, target string, grant bool) error {
+func OperatorPrivilege(ctx context.Context, directory *accounts.Directory, op, target string, grant bool) error {
 	if op == "" {
 		return problem.Invalid
 	}
@@ -42,7 +40,7 @@ func (s *Service) OperatorPrivilege(ctx context.Context, op, target string, gran
 	if grant {
 		role = "dev"
 	}
-	return s.directory.Anonymous(ctx, func(t *accounts.Change) error {
+	return directory.Anonymous(ctx, func(t *accounts.Change) error {
 		t.Actor = "ops:" + op
 		return apply(ctx, t, Action{Target: target, Action: "role", Privilege: role}, nil, true)
 	})

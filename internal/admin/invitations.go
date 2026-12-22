@@ -10,6 +10,17 @@ import (
 	"bndspace-auth/internal/store"
 )
 
+// Inviter needs only an account directory and a mail delivery channel.
+type Inviter struct {
+	directory *accounts.Directory
+	origin    string
+	send      func(to, body string) error
+}
+
+func NewInviter(directory *accounts.Directory, origin string, send func(to, body string) error) *Inviter {
+	return &Inviter{directory: directory, origin: origin, send: send}
+}
+
 type Invite struct{ Email, RealName, Identity, Privilege string }
 
 func (s *Service) Pending(ctx context.Context, viewer accounts.Account) ([]store.PendingInvitationsRow, error) {
@@ -19,7 +30,7 @@ func (s *Service) Pending(ctx context.Context, viewer accounts.Account) ([]store
 	return s.db.PendingInvitations(ctx, viewer.Developer())
 }
 
-func (s *Service) Invite(ctx context.Context, key string, in Invite) error {
+func (s *Inviter) Invite(ctx context.Context, key string, in Invite) error {
 	if in.Identity != "staff" {
 		return problem.Denied
 	}
@@ -27,7 +38,7 @@ func (s *Service) Invite(ctx context.Context, key string, in Invite) error {
 }
 
 // InviteDev is only used by the operator CLI. It always creates a dev invitation.
-func (s *Service) InviteDev(ctx context.Context, op string, in Invite) error {
+func (s *Inviter) InviteDev(ctx context.Context, op string, in Invite) error {
 	if op == "" {
 		return problem.Denied
 	}
@@ -35,7 +46,7 @@ func (s *Service) InviteDev(ctx context.Context, op string, in Invite) error {
 	return s.invite(ctx, "", op, in)
 }
 
-func (s *Service) invite(ctx context.Context, key, op string, in Invite) error {
+func (s *Inviter) invite(ctx context.Context, key, op string, in Invite) error {
 	if !accounts.ValidEmail(in.Email) || !slices.Contains([]string{"user", "admin", "dev"}, in.Privilege) {
 		return problem.Invalid
 	}

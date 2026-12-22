@@ -114,14 +114,14 @@ func TestRosterAndRoles(t *testing.T) {
 	if !a.Manager() || a.RosterStatus != "alumni" || a.Grade != 9 {
 		t.Fatal("alumni dev sync")
 	}
-	check(t, s.Admin.OperatorPrivilege(ctx, "ops", owner.Sub, false))
+	check(t, admin.OperatorPrivilege(ctx, s.Accounts, "ops", owner.Sub, false))
 	if _, err = s.Admin.Apply(ctx, key, admin.Action{Target: a.Sub, Action: "unbind"}); !errors.Is(err, problem.Denied) {
 		t.Fatal("demoted operator still authorized")
 	}
-	if err = s.Admin.OperatorPrivilege(ctx, "ops", a.Sub, false); !errors.Is(err, problem.LastDev) {
+	if err = admin.OperatorPrivilege(ctx, s.Accounts, "ops", a.Sub, false); !errors.Is(err, problem.LastDev) {
 		t.Fatalf("last dev guard: %v", err)
 	}
-	check(t, s.Admin.OperatorPrivilege(ctx, "ops", owner.Sub, true))
+	check(t, admin.OperatorPrivilege(ctx, s.Accounts, "ops", owner.Sub, true))
 	_, err = s.Admin.Apply(ctx, key, admin.Action{Target: a.Sub, Action: "unbind"})
 	check(t, err)
 	a, err = s.Accounts.Session(ctx, dk)
@@ -137,8 +137,8 @@ func TestRosterAndRoles(t *testing.T) {
 	}
 	// Only one of two concurrent transitions may leave the last eligible dev.
 	result := make(chan error, 2)
-	go func() { result <- s.Admin.OperatorPrivilege(ctx, "ops", owner.Sub, false) }()
-	go func() { result <- s.Admin.OperatorPrivilege(ctx, "ops", a.Sub, false) }()
+	go func() { result <- admin.OperatorPrivilege(ctx, s.Accounts, "ops", owner.Sub, false) }()
+	go func() { result <- admin.OperatorPrivilege(ctx, s.Accounts, "ops", a.Sub, false) }()
 	e1, e2 := <-result, <-result
 	if !(e1 == nil && errors.Is(e2, problem.LastDev) || e2 == nil && errors.Is(e1, problem.LastDev)) {
 		t.Fatalf("concurrent role change %v %v", e1, e2)

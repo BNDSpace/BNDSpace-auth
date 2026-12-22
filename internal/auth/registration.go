@@ -114,7 +114,7 @@ func create(ctx context.Context, t *accounts.Change, in Registration, identity, 
 	return id, t.Q.CreateStaffProfile(ctx, store.CreateStaffProfileParams{Sub: id, RealName: in.RealName})
 }
 
-func (s *Service) Bootstrap(ctx context.Context, op string, in Registration) error {
+func Bootstrap(ctx context.Context, directory *accounts.Directory, op string, in Registration) error {
 	if op == "" || !accounts.ValidNickname(in.Nickname) || !accounts.ValidEmail(in.Email) || !accounts.ValidName(in.RealName) {
 		return problem.Invalid
 	}
@@ -122,7 +122,7 @@ func (s *Service) Bootstrap(ctx context.Context, op string, in Registration) err
 	if err != nil {
 		return err
 	}
-	return s.accounts.Anonymous(ctx, func(t *accounts.Change) error {
+	return directory.Anonymous(ctx, func(t *accounts.Change) error {
 		empty, err := t.Q.EmptyDirectory(ctx)
 		if err != nil {
 			return err
