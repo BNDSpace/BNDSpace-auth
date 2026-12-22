@@ -212,7 +212,7 @@
   "errors.agreements": "Confirm your age and review both agreements first.",
   "errors.oauth": "Authorization failed. Return to the application and try again.",
   "errors.notFound": "Page not found.",
-  "errors.request": "Invalid request.",
+  "errors.invalidRequest": "Invalid request.",
   "result.code": "If eligible, check your email for a code within 15 minutes.",
   "result.secret": "Client secret, shown only once",
   "result.reset": "Single-use password reset link, valid for one hour",

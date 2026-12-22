@@ -212,7 +212,7 @@
   "errors.agreements": "请先确认年龄条件和协议",
   "errors.oauth": "本次应用授权未成功，请返回应用重试。",
   "errors.notFound": "页面不存在",
-  "errors.request": "请求无效",
+  "errors.invalidRequest": "请求无效",
   "result.code": "如可接收，请在 15 分钟内查收验证码。",
   "result.secret": "客户端密钥，仅显示一次",
   "result.reset": "一次性密码重置链接，有效期 1 小时",

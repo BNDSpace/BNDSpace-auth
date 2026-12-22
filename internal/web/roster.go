@@ -9,10 +9,10 @@ import (
 	"bndspace-auth/internal/problem"
 	"bndspace-auth/internal/roster"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
-func (w *web) rosterPage(c echo.Context) error {
+func (w *web) rosterPage(c *echo.Context) error {
 	ctx, f := c.Request().Context(), fields(c)
 	if c.Request().Method == "POST" {
 		rev, err := strconv.ParseInt(f("revision"), 10, 64)
@@ -39,7 +39,7 @@ func (w *web) rosterPage(c echo.Context) error {
 	return w.render(c, 200, "roster", v)
 }
 
-func (w *web) importPage(c echo.Context) error {
+func (w *web) importPage(c *echo.Context) error {
 	if c.Request().Method != "POST" {
 		return redirect(c, "/admin/roster")
 	}

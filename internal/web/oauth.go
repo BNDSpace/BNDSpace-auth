@@ -5,14 +5,14 @@ import (
 
 	"bndspace-auth/internal/i18n"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
-func (w *web) oauthError(c echo.Context) error {
+func (w *web) oauthError(c *echo.Context) error {
 	return w.render(c, 400, "error", page{"Message": i18n.From(c.Request().Context()).Text("errors.oauth")})
 }
 
-func (w *web) exchange(c echo.Context) error {
+func (w *web) exchange(c *echo.Context) error {
 	req := c.Request()
 	if err := req.ParseForm(); err != nil {
 		return c.JSON(400, page{"error": "invalid_grant"})
@@ -24,7 +24,7 @@ func (w *web) exchange(c echo.Context) error {
 	return c.Blob(status, "application/json", data)
 }
 
-func (w *web) userInfo(c echo.Context) error {
+func (w *web) userInfo(c *echo.Context) error {
 	auth := strings.Fields(c.Request().Header.Get("Authorization"))
 	if len(auth) == 2 && strings.EqualFold(auth[0], "Bearer") {
 		if m, err := w.OAuth.UserInfo(c.Request().Context(), auth[1]); err == nil {

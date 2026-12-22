@@ -14,6 +14,29 @@ import (
 	"bndspace-auth/internal/web"
 )
 
+func TestLocalizedRouteErrors(t *testing.T) {
+	s, _, _ := fixture(t)
+	h := web.New(s.App)
+	for _, tc := range []struct {
+		method, path string
+		status       int
+		message      string
+	}{
+		{http.MethodGet, "/missing", http.StatusNotFound, "errors.notFound"},
+		{http.MethodPut, "/login", http.StatusMethodNotAllowed, "errors.invalidRequest"},
+	} {
+		for _, locale := range i18n.Available {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("Accept-Language", string(locale))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.status || !strings.Contains(rec.Body.String(), locale.Text(tc.message)) {
+				t.Errorf("%s %s (%s): got %d, want %d with %q", tc.method, tc.path, locale, rec.Code, tc.status, locale.Text(tc.message))
+			}
+		}
+	}
+}
+
 func TestLanguageSwitch(t *testing.T) {
 	s, raw, _ := fixture(t)
 	h := web.New(s.App)

@@ -9,10 +9,10 @@ import (
 	"bndspace-auth/internal/i18n"
 	"bndspace-auth/internal/problem"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
-func fields(c echo.Context) func(string) string {
+func fields(c *echo.Context) func(string) string {
 	if c.Request().Method == "POST" {
 		return c.Request().PostForm.Get
 	}
@@ -23,18 +23,18 @@ func accepted(f func(string) string) bool {
 	return accounts.Accepted(f("age"), f("privacy"), f("terms"))
 }
 
-func (w *web) home(c echo.Context) error {
+func (w *web) home(c *echo.Context) error {
 	if current(c).Sub == "" {
 		return redirect(c, "/login")
 	}
 	return redirect(c, "/account")
 }
 
-func (w *web) document(c echo.Context) error {
+func (w *web) document(c *echo.Context) error {
 	return w.render(c, 200, c.Path()[1:], nil)
 }
 
-func (w *web) code(c echo.Context) error {
+func (w *web) code(c *echo.Context) error {
 	ctx := c.Request().Context()
 	if err := w.Auth.Proof(ctx, c.Request().PostForm.Get("proof")); err != nil {
 		return err
@@ -50,7 +50,7 @@ func (w *web) code(c echo.Context) error {
 	return c.JSON(200, page{"message": i18n.From(ctx).Text("result.code")})
 }
 
-func (w *web) login(c echo.Context) error {
+func (w *web) login(c *echo.Context) error {
 	ctx, key, a := c.Request().Context(), sessionKey(c), current(c)
 	post, f := c.Request().Method == "POST", fields(c)
 	challenge := f("login_challenge")
@@ -94,7 +94,7 @@ func (w *web) login(c echo.Context) error {
 
 }
 
-func (w *web) signup(c echo.Context) error {
+func (w *web) signup(c *echo.Context) error {
 	ctx, f := c.Request().Context(), fields(c)
 	token := ""
 	v := page{"Identity": "student"}
@@ -121,7 +121,7 @@ func (w *web) signup(c echo.Context) error {
 	return w.render(c, 200, "register", v)
 }
 
-func (w *web) reset(c echo.Context) error {
+func (w *web) reset(c *echo.Context) error {
 	ctx, f := c.Request().Context(), fields(c)
 	token := ""
 	if c.Path() == "/reset" {
@@ -142,7 +142,7 @@ func (w *web) reset(c echo.Context) error {
 	return w.render(c, 200, "reset", page{"Token": token})
 }
 
-func (w *web) account(c echo.Context) error {
+func (w *web) account(c *echo.Context) error {
 	ctx, path, key, a := c.Request().Context(), c.Path(), sessionKey(c), current(c)
 	post, f := c.Request().Method == "POST", fields(c)
 	challenge := f("login_challenge")

@@ -20,7 +20,7 @@ import (
 	"bndspace-auth/internal/oauth"
 	"bndspace-auth/internal/problem"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 //go:embed templates/* static/*
@@ -49,18 +49,16 @@ func New(s *app.App) http.Handler {
 	w := &web{App: s, pages: templates()}
 	e := echo.New()
 	e.IPExtractor = echo.ExtractIPFromXFFHeader()
-	e.HTTPErrorHandler = func(err error, c echo.Context) {
-		if c.Response().Committed {
+	e.HTTPErrorHandler = func(c *echo.Context, err error) {
+		if resp, _ := echo.UnwrapResponse(c.Response()); resp != nil && resp.Committed {
 			return
 		}
-		status := 400
-		var he *echo.HTTPError
+		status := echo.StatusCode(err)
 		locale := i18n.From(c.Request().Context())
 		msg := problem.Message(locale, err)
 		switch {
-		case errors.As(err, &he):
-			status = he.Code
-			msg = locale.Text("errors.request")
+		case status != 0:
+			msg = locale.Text("errors.invalidRequest")
 			if status == 404 {
 				msg = locale.Text("errors.notFound")
 			}
@@ -71,6 +69,8 @@ func New(s *app.App) http.Handler {
 		case problem.Classify(err) == problem.Unavailable:
 			status = 503
 			slog.Warn("Request failed", "route", c.Path(), "type", fmt.Sprintf("%T", err))
+		default:
+			status = http.StatusBadRequest
 		}
 		if c.Path() == "/oauth2/token" {
 			c.JSON(status, page{"error": "temporarily_unavailable"})
@@ -85,7 +85,7 @@ func New(s *app.App) http.Handler {
 		}
 	}
 	e.Use(w.protect)
-	e.POST("/language", func(c echo.Context) error {
+	e.POST("/language", func(c *echo.Context) error {
 		f := c.Request().PostForm
 		locale := i18n.Locale(f.Get("locale"))
 		if !slices.Contains(i18n.Available, locale) {
@@ -103,7 +103,7 @@ func New(s *app.App) http.Handler {
 		"forms.js": "text/javascript", "proof.js": "text/javascript", "theme.js": "text/javascript",
 		"icons.svg": "image/svg+xml", "LOGO_FULL.webp": "image/webp", "LOGO_SQUARE.png": "image/png",
 	} {
-		e.GET("/static/"+path, func(c echo.Context) error {
+		e.GET("/static/"+path, func(c *echo.Context) error {
 			b, err := assets.ReadFile("static/" + path)
 			if err != nil {
 				return err
@@ -111,8 +111,8 @@ func New(s *app.App) http.Handler {
 			return c.Blob(200, mediaType, b)
 		})
 	}
-	e.GET("/healthz", func(c echo.Context) error { return c.NoContent(200) })
-	e.GET("/challenge", func(c echo.Context) error {
+	e.GET("/healthz", func(c *echo.Context) error { return c.NoContent(200) })
+	e.GET("/challenge", func(c *echo.Context) error {
 		p, err := s.Auth.Challenge()
 		if err != nil {
 			return err
@@ -136,7 +136,7 @@ func New(s *app.App) http.Handler {
 
 const cookieName = "__Host-bnds"
 
-func cookie(c echo.Context, name string) string {
+func cookie(c *echo.Context, name string) string {
 	v, err := c.Cookie(name)
 	if err != nil {
 		return ""
@@ -144,14 +144,14 @@ func cookie(c echo.Context, name string) string {
 	return v.Value
 }
 
-func setCookie(c echo.Context, name, raw string, maxAge int) {
+func setCookie(c *echo.Context, name, raw string, maxAge int) {
 	c.SetCookie(&http.Cookie{Name: name, Value: raw, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
 }
 
-func sessionKey(c echo.Context) string { return accounts.Digest(cookie(c, cookieName)) }
+func sessionKey(c *echo.Context) string { return accounts.Digest(cookie(c, cookieName)) }
 
 func (w *web) protect(next echo.HandlerFunc) echo.HandlerFunc {
-	return func(c echo.Context) (err error) {
+	return func(c *echo.Context) (err error) {
 		defer func() {
 			if recover() != nil {
 				err = errors.New("internal error")
@@ -223,9 +223,9 @@ func (w *web) protect(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
-func current(c echo.Context) accounts.Account { a, _ := c.Get("account").(accounts.Account); return a }
+func current(c *echo.Context) accounts.Account { a, _ := c.Get("account").(accounts.Account); return a }
 
-func (w *web) render(c echo.Context, status int, name string, v page) error {
+func (w *web) render(c *echo.Context, status int, name string, v page) error {
 	if v == nil {
 		v = page{}
 	}
@@ -248,4 +248,4 @@ func (w *web) render(c echo.Context, status int, name string, v page) error {
 	return c.HTMLBlob(status, b.Bytes())
 }
 
-func redirect(c echo.Context, path string) error { return c.Redirect(http.StatusSeeOther, path) }
+func redirect(c *echo.Context, path string) error { return c.Redirect(http.StatusSeeOther, path) }
