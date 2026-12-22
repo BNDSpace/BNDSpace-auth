@@ -7,12 +7,17 @@ package store
 
 import (
 	"context"
+	"time"
 )
 
 const getAudit = `-- name: GetAudit :many
-SELECT id, actor, target, action, fields, result, created_at FROM audit_log
+SELECT id, actor, target, action, fields, result, created_at,
+       audit_ref(actor)::text AS actor_ref, audit_ref(target)::text AS target_ref
+FROM audit_log
 WHERE ($1::text='' OR actor=$1
- OR target=$1 OR action=$1) AND id<$2
+ OR target=$1 OR action=$1
+ OR ($1::text LIKE '#%' AND $1 IN (audit_ref(actor), audit_ref(target))))
+ AND id<$2
 ORDER BY id DESC LIMIT 100
 `
 
@@ -21,15 +26,27 @@ type GetAuditParams struct {
 	BeforeID int64
 }
 
-func (q *Queries) GetAudit(ctx context.Context, arg GetAuditParams) ([]AuditLog, error) {
+type GetAuditRow struct {
+	ID        int64
+	Actor     string
+	Target    string
+	Action    string
+	Fields    []string
+	Result    string
+	CreatedAt time.Time
+	ActorRef  string
+	TargetRef string
+}
+
+func (q *Queries) GetAudit(ctx context.Context, arg GetAuditParams) ([]GetAuditRow, error) {
 	rows, err := q.db.Query(ctx, getAudit, arg.Filter, arg.BeforeID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []AuditLog
+	var items []GetAuditRow
 	for rows.Next() {
-		var i AuditLog
+		var i GetAuditRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Actor,
@@ -38,6 +55,8 @@ func (q *Queries) GetAudit(ctx context.Context, arg GetAuditParams) ([]AuditLog,
 			&i.Fields,
 			&i.Result,
 			&i.CreatedAt,
+			&i.ActorRef,
+			&i.TargetRef,
 		); err != nil {
 			return nil, err
 		}
@@ -82,7 +101,7 @@ func (q *Queries) UsableDevs(ctx context.Context) (int64, error) {
 }
 
 const writeAudit = `-- name: WriteAudit :exec
-INSERT INTO audit_log(actor,target,action,fields) VALUES ($1,$2,$3,$4)
+INSERT INTO audit_log(actor,target,action,fields,result) VALUES ($1,$2,$3,$4,$5)
 `
 
 type WriteAuditParams struct {
@@ -90,6 +109,7 @@ type WriteAuditParams struct {
 	Target string
 	Action string
 	Fields []string
+	Result string
 }
 
 func (q *Queries) WriteAudit(ctx context.Context, arg WriteAuditParams) error {
@@ -98,6 +118,7 @@ func (q *Queries) WriteAudit(ctx context.Context, arg WriteAuditParams) error {
 		arg.Target,
 		arg.Action,
 		arg.Fields,
+		arg.Result,
 	)
 	return err
 }

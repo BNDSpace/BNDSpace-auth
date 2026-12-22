@@ -5,9 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
-	"bndspace-auth/internal/accounts"
 	"bndspace-auth/internal/problem"
 	"bndspace-auth/internal/roster"
 
@@ -46,29 +44,24 @@ func (w *web) importPage(c echo.Context) error {
 		return redirect(c, "/admin/roster")
 	}
 	ctx, key := c.Request().Context(), sessionKey(c)
-	if id := c.Request().PostForm.Get("preview"); id != "" {
-		val, ok := w.previews.Load(id)
-		if !ok {
-			return problem.Expired
-		}
-		p := val.(roster.Preview)
-		if p.Owner != current(c).Sub {
-			return problem.Denied
-		}
-		if action := c.Request().PostForm.Get("action"); action == "commit" {
-			choices := map[string]string{}
-			for _, d := range p.Changes {
-				if d.Conflict {
-					choices[d.Old.ID] = c.Request().PostForm.Get(d.Old.ID)
-				}
+	form := c.Request().PostForm
+	if id := form.Get("preview"); id != "" {
+		switch form.Get("action") {
+		case "commit":
+			choices := make(map[string]string, len(form))
+			for field := range form {
+				choices[field] = form.Get(field)
 			}
-			if err := w.Roster.Import(ctx, key, p, choices); err != nil {
+			if err := w.Roster.Import(ctx, key, id, choices); err != nil {
 				return err
 			}
-		} else if action != "cancel" {
+		case "cancel":
+			if err := w.Roster.CancelPreview(ctx, key, id); err != nil {
+				return err
+			}
+		default:
 			return problem.Invalid
 		}
-		w.previews.Delete(id)
 		return redirect(c, "/admin/roster")
 	}
 	fh, err := c.FormFile("file")
@@ -88,8 +81,5 @@ func (w *web) importPage(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	id := accounts.Random()
-	w.previews.Store(id, p)
-	time.AfterFunc(15*time.Minute, func() { w.previews.Delete(id) })
-	return w.render(c, 200, "preview", page{"ID": id, "Preview": p, "Path": c.Path()})
+	return w.render(c, 200, "preview", page{"Preview": p, "Path": c.Path()})
 }

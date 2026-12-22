@@ -17,17 +17,17 @@ import (
 
 type Service struct {
 	accounts    *accounts.Directory
-	db          *store.Queries
+	db          *store.Database
 	upstream    *hydra.Client
 	revocations *revocation.Queue
 	ttlSeconds  int
 }
 
-func New(directory *accounts.Directory, q *store.Queries, upstream *hydra.Client, revocations *revocation.Queue, ttlSeconds int) *Service {
+func New(directory *accounts.Directory, q *store.Database, upstream *hydra.Client, revocations *revocation.Queue, ttlSeconds int) *Service {
 	return &Service{accounts: directory, db: q, upstream: upstream, revocations: revocations, ttlSeconds: ttlSeconds}
 }
 
-type Client = store.Client
+type Client = store.ClientsRow
 
 func (s *Service) Clients(ctx context.Context, viewer accounts.Account, id string) ([]Client, Client, error) {
 	if !viewer.Developer() {
@@ -99,23 +99,37 @@ func (s *Service) SaveClient(ctx context.Context, key string, c Client, rotate b
 	if err := validateClient(c); err != nil {
 		return "", err
 	}
-	var secret string
+	var revision int64
+	var actor string
 	err := s.accounts.Manage(ctx, key, func(t *accounts.Change) error {
-		if t.User.Role != "dev" {
+		if !t.User.Developer() {
 			return problem.Denied
 		}
-		old, err := t.Q.GetClient(ctx, c.ID)
+		actor = t.Actor
+		old, err := t.Q.ClientForEdit(ctx, c.ID)
 		create := errors.Is(err, store.ErrNotFound)
+		if store.IsLocked(err) {
+			return problem.Key("errors.clientBusy")
+		}
 		if err != nil && !create {
 			return err
 		}
 		if !create && old.Public != c.Public {
 			return problem.Key("errors.clientType")
 		}
-		if !c.Public && (create || rotate) {
-			secret = accounts.Random()
+
+		// Resaving a failed create or rotation must still issue a secret to the developer.
+		state := "update"
+		if create || old.SyncState == "create" {
+			state = "create"
+		} else if !c.Public && (rotate || old.SyncState == "rotate") {
+			state = "rotate"
 		}
-		if err = t.Q.SaveClient(ctx, store.SaveClientParams(c)); err != nil {
+		revision, err = t.Q.SaveClient(ctx, store.SaveClientParams{
+			ID: c.ID, Name: c.Name, Public: c.Public, Redirects: c.Redirects, Scopes: c.Scopes,
+			Trusted: c.Trusted, Enabled: c.Enabled, SyncState: state,
+		})
+		if err != nil {
 			return err
 		}
 		if err = t.Q.RevokeIncompatibleGrants(ctx, store.RevokeIncompatibleGrantsParams{ClientID: c.ID, Enabled: c.Enabled, Scopes: c.Scopes}); err != nil {
@@ -124,18 +138,21 @@ func (s *Service) SaveClient(ctx context.Context, key string, c Client, rotate b
 		if err = t.Audit(c.ID, "client.save", "scopes", "trusted", "enabled", "redirects"); err != nil {
 			return err
 		}
-		if rotate && !c.Public {
-			if err = t.Audit(c.ID, "client.rotate"); err != nil {
-				return err
-			}
+		if state == "rotate" {
+			return auditRotation(ctx, t.Q, actor, c.ID, revision, "pending")
 		}
-		return s.upstream.SaveClient(ctx, hydra.Registration{
-			ID: c.ID, Name: c.Name, Public: c.Public, Redirects: c.Redirects, Scopes: c.Scopes, Secret: secret,
-		}, create)
+		return nil
 	})
 	if err != nil {
 		return "", err
 	}
+	secret, err := s.syncClient(ctx, store.ClaimClientSyncParams{ID: c.ID, Revision: revision}, actor)
 	s.revocations.Drain(ctx)
+	if errors.Is(err, hydra.ErrClientMissing) {
+		return "", problem.Key("errors.clientMissing")
+	}
+	if err != nil {
+		return "", problem.Key("errors.clientPending")
+	}
 	return secret, nil
 }

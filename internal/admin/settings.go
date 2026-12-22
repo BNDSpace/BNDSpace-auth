@@ -8,7 +8,7 @@ import (
 	"bndspace-auth/internal/store"
 )
 
-func (s *Service) Audit(ctx context.Context, viewer accounts.Account, filter string, before int64) ([]store.AuditLog, error) {
+func (s *Service) Audit(ctx context.Context, viewer accounts.Account, filter string, before int64) ([]store.GetAuditRow, error) {
 	if !viewer.Manager() {
 		return nil, problem.Denied
 	}

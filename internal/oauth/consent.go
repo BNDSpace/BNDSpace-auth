@@ -35,7 +35,7 @@ func allowed(ctx context.Context, t *accounts.Change, c hydra.Challenge, login b
 	if err != nil {
 		return client, err
 	}
-	if !t.User.Eligible() || !client.Enabled || !slices.Contains(c.Scope, "openid") || !covers(client.Scopes, c.Scope) ||
+	if !t.User.Eligible() || !client.Enabled || client.SyncState != "ready" || !slices.Contains(c.Scope, "openid") || !covers(client.Scopes, c.Scope) ||
 		(c.Subject != "" && c.Subject != t.Actor) || (!login && c.Subject == "") {
 		return client, problem.Denied
 	}
@@ -50,6 +50,71 @@ func allowed(ctx context.Context, t *accounts.Change, c hydra.Challenge, login b
 	return client, nil
 }
 
+// A decision spans two short local transactions. Never return a Hydra
+// redirect if the client, session or grant changed while it was in flight.
+type decisionState struct {
+	sub, sid string
+	client   store.Client
+	grant    Grant
+}
+
+func (s *Service) prepare(ctx context.Context, key string, c hydra.Challenge, login bool) (decisionState, error) {
+	var state decisionState
+	err := s.accounts.Write(ctx, key, func(t *accounts.Change) error {
+		client, err := allowed(ctx, t, c, login)
+		if err != nil {
+			return err
+		}
+		state = decisionState{sub: t.Actor, client: client, sid: c.Session}
+		if !login {
+			state.sid = c.LoginSession
+			state.grant, err = currentGrant(ctx, t, client.ID)
+			if err != nil {
+				return err
+			}
+		}
+		if state.sid != "" {
+			n, err := t.Q.LinkLoginSession(ctx, store.LinkLoginSessionParams{Sid: state.sid, SessionDigest: key})
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				return problem.Reauth
+			}
+		}
+		return nil
+	})
+	return state, err
+}
+
+func currentGrant(ctx context.Context, t *accounts.Change, clientID string) (Grant, error) {
+	g, err := t.Q.GetGrant(ctx, store.GetGrantParams{Sub: t.Actor, ClientID: clientID})
+	if errors.Is(err, store.ErrNotFound) {
+		return Grant{}, nil
+	}
+	return g, err
+}
+
+func (d decisionState) recheck(ctx context.Context, t *accounts.Change, key string, c hydra.Challenge, login bool) error {
+	client, err := allowed(ctx, t, c, login)
+	if err != nil {
+		return err
+	}
+	if t.Actor != d.sub || client.Revision != d.client.Revision {
+		return problem.Reauth
+	}
+	if d.sid != "" {
+		linked, err := t.Q.LoginSessionLinked(ctx, store.LoginSessionLinkedParams{Sid: d.sid, SessionDigest: key})
+		if err != nil {
+			return err
+		}
+		if !linked {
+			return problem.Reauth
+		}
+	}
+	return nil
+}
+
 func (s *Service) SSO(ctx context.Context, key, code string, fresh bool) (string, error) {
 	c, err := s.upstream.Challenge(ctx, "login", code)
 	if err != nil {
@@ -62,70 +127,72 @@ func (s *Service) SSO(ctx context.Context, key, code string, fresh bool) (string
 	if !fresh && !c.Skip && (slices.Contains(strings.Fields(u.Query().Get("prompt")), "login") || u.Query().Has("max_age")) {
 		return "", problem.Reauth
 	}
-	var next string
-	err = s.accounts.Write(ctx, key, func(t *accounts.Change) error {
-		if _, err := allowed(ctx, t, c, true); err != nil {
-			return err
-		}
-		if c.Session != "" {
-			if err := link(ctx, t, c.Session, key); err != nil {
-				return err
-			}
-		}
-		next, err = s.upstream.AcceptLogin(ctx, code, t.Actor, s.ttlSeconds)
-		return err
-	})
-	return next, err
-}
-
-func link(ctx context.Context, t *accounts.Change, sid, key string) error {
-	n, err := t.Q.LinkLoginSession(ctx, store.LinkLoginSessionParams{Sid: sid, SessionDigest: key})
+	d, err := s.prepare(ctx, key, c, true)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if n != 1 {
-		return problem.Reauth
+	next, err := s.upstream.AcceptLogin(ctx, code, d.sub, s.ttlSeconds)
+	if err != nil {
+		return "", err
 	}
-	return nil
+	if err = s.accounts.Write(ctx, key, func(t *accounts.Change) error {
+		return d.recheck(ctx, t, key, c, true)
+	}); err != nil {
+		return "", err
+	}
+	return next, nil
 }
 
-func (s *Service) Consent(ctx context.Context, key, code, decision string) (view Consent, next string, err error) {
+func (s *Service) Consent(ctx context.Context, key, code, decision string) (Consent, string, error) {
 	c, err := s.upstream.Challenge(ctx, "consent", code)
 	if err != nil {
-		return
+		return Consent{}, "", err
 	}
 	u, err := url.Parse(c.URL)
 	if err != nil {
-		return
+		return Consent{}, "", err
+	}
+	d, err := s.prepare(ctx, key, c, false)
+	if err != nil {
+		return Consent{}, "", err
 	}
 	prompt := strings.Fields(u.Query().Get("prompt"))
+	ask := needsConsent(d.client.Trusted, d.grant, c.Scope, prompt)
+	if decision == "deny" || (ask && slices.Contains(prompt, "none")) {
+		message := "access_denied"
+		if decision != "deny" {
+			message = "consent_required"
+		}
+		next, err := s.upstream.RejectConsent(ctx, code, message)
+		return Consent{}, next, err
+	}
+	if ask && decision != "accept" {
+		return Consent{d.client, c.Scope, true}, "", nil
+	}
+
+	// Propose a reference without creating a grant. A failed upstream
+	// acceptance must not record approval or expand a preexisting grant.
+	ref := d.grant.Ref
+	if ref == "" {
+		ref, err = s.db.NewGrantRef(ctx)
+		if err != nil {
+			return Consent{}, "", err
+		}
+	}
+	next, err := s.upstream.AcceptConsent(ctx, code, c.Scope, ref)
+	if err != nil {
+		return Consent{}, "", err
+	}
 	err = s.accounts.Write(ctx, key, func(t *accounts.Change) error {
-		client, err := allowed(ctx, t, c, false)
+		if err := d.recheck(ctx, t, key, c, false); err != nil {
+			return err
+		}
+		g, err := currentGrant(ctx, t, d.client.ID)
 		if err != nil {
 			return err
 		}
-		if c.LoginSession != "" {
-			if err = link(ctx, t, c.LoginSession, key); err != nil {
-				return err
-			}
-		}
-
-		g, err := t.Q.GetGrant(ctx, store.GetGrantParams{Sub: t.Actor, ClientID: client.ID})
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return err
-		}
-		ask := needsConsent(client.Trusted, g, c.Scope, prompt)
-		if decision == "deny" || (ask && slices.Contains(prompt, "none")) {
-			message := "access_denied"
-			if decision != "deny" {
-				message = "consent_required"
-			}
-			next, err = s.upstream.RejectConsent(ctx, code, message)
-			return err
-		}
-		if ask && decision != "accept" {
-			view = Consent{client, c.Scope, true}
-			return nil
+		if g.Ref != d.grant.Ref {
+			return problem.Reauth
 		}
 		if decision == "accept" {
 			g.Approved = union(g.Approved, c.Scope)
@@ -133,21 +200,18 @@ func (s *Service) Consent(ctx context.Context, key, code, decision string) (view
 				g.OfflineApproved = union(g.OfflineApproved, c.Scope)
 			}
 		}
-
-		ref, err := t.Q.SaveGrant(ctx, store.SaveGrantParams{
-			Sub: t.Actor, ClientID: client.ID, Scopes: union(g.Scopes, c.Scope),
+		if err = t.Q.SaveGrant(ctx, store.SaveGrantParams{
+			Sub: t.Actor, ClientID: d.client.ID, Ref: ref, Scopes: union(g.Scopes, c.Scope),
 			Approved: union(nil, g.Approved), OfflineApproved: union(nil, g.OfflineApproved),
-		})
-		if err != nil {
+		}); err != nil {
 			return err
 		}
-		if err = t.Audit(t.Actor, "grant."+client.ID, c.Scope...); err != nil {
-			return err
-		}
-		next, err = s.upstream.AcceptConsent(ctx, code, c.Scope, ref)
-		return err
+		return t.Audit(t.Actor, "grant."+d.client.ID, c.Scope...)
 	})
-	return
+	if err != nil {
+		return Consent{}, "", err
+	}
+	return Consent{}, next, nil
 }
 
 func (s *Service) Revoke(ctx context.Context, key, id string) error {

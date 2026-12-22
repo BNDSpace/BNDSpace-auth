@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -126,5 +128,49 @@ func TestRegistrationTransaction(t *testing.T) {
 	)`).Scan(&hasReason))
 	if hasReason {
 		t.Fatal("audit_log must not have a reason column")
+	}
+}
+
+func TestAuditReferenceSearch(t *testing.T) {
+	s, raw, dev := fixture(t)
+	ctx := t.Context()
+	check(t, s.Admin.SetRegistration(ctx, accounts.Digest(raw), "closed"))
+	handler := web.New(s.App)
+	search := func(q string) string {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/admin/audit?q="+url.QueryEscape(q), nil)
+		r.AddCookie(&http.Cookie{Name: sessionCookieName, Value: raw})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		if rec.Code != http.StatusOK {
+			t.Fatal(rec.Code)
+		}
+		return rec.Body.String()
+	}
+	page := search("")
+	ref := regexp.MustCompile(`<code>(#[a-f0-9]{12})</code>`).FindStringSubmatch(page)
+	if len(ref) != 2 || ref[1] != "#"+accounts.Digest(dev.Sub)[:12] || strings.Contains(page, dev.Sub) {
+		t.Fatal("audit references must preserve the existing format without displaying UUIDs")
+	}
+	for _, q := range []string{ref[1], dev.Sub} {
+		events, err := s.Admin.Audit(ctx, dev, q, 100)
+		check(t, err)
+		if len(events) != 2 || events[0].ActorRef != ref[1] || events[1].TargetRef != ref[1] {
+			t.Fatal("expected both actor and target matches")
+		}
+		older, err := s.Admin.Audit(ctx, dev, q, events[0].ID)
+		check(t, err)
+		if len(older) != 1 || older[0].Action != "bootstrap" {
+			t.Fatal("reference filter lost the pagination cursor")
+		}
+	}
+	if body := search(ref[1]); !strings.Contains(body, "bootstrap") || !strings.Contains(body, "registration") {
+		t.Fatal("copying the displayed reference into the form lost matching events")
+	}
+	if body := search("ops:test"); !strings.Contains(body, "bootstrap") || strings.Contains(body, "<code>registration</code>") {
+		t.Fatal("non-UUID actor label did not match exactly")
+	}
+	if strings.Contains(search(ref[1][:9]), "bootstrap") {
+		t.Fatal("partial reference matched")
 	}
 }

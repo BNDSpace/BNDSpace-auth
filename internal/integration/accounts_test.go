@@ -66,12 +66,12 @@ func TestRosterAndRoles(t *testing.T) {
 	if !dev.Manager() {
 		t.Fatal("student dev should have access")
 	}
-	if err = s.Roster.Import(ctx, adminKey, p, nil); !errors.Is(err, problem.Stale) {
+	if err = s.Roster.Import(ctx, adminKey, p.ID, nil); !errors.Is(err, problem.Stale) {
 		t.Fatalf("expected stale preview, got %v", err)
 	}
 	p, err = s.Roster.Preview(ctx, adminKey, snapshot, ".csv")
 	check(t, err)
-	check(t, s.Roster.Import(ctx, adminKey, p, nil))
+	check(t, s.Roster.Import(ctx, adminKey, p.ID, nil))
 	for _, action := range []string{"reset", "unbind", "ban", "delete", "role"} {
 		if _, err = s.Admin.Apply(ctx, adminKey, admin.Action{Target: dev.Sub, Action: action, Role: "user"}); !errors.Is(err, problem.Denied) {
 			t.Fatalf("admin action %s: %v", action, err)
@@ -98,10 +98,10 @@ func TestRosterAndRoles(t *testing.T) {
 			}
 		}
 	}
-	if err = s.Roster.Import(ctx, adminKey, p, map[string]string{}); err == nil {
+	if err = s.Roster.Import(ctx, adminKey, p.ID, map[string]string{}); err == nil {
 		t.Fatal("missing decision accepted")
 	}
-	check(t, s.Roster.Import(ctx, adminKey, p, choices))
+	check(t, s.Roster.Import(ctx, adminKey, p.ID, choices))
 	rows, err := s.Roster.List(ctx, owner, roster.Filter{})
 	check(t, err)
 	if len(rows) != 4 || rows[1].Status != "alumni" || rows[1].Name != "同学乙" || rows[1].Grade != 10 || !rows[2].Manual || rows[2].Status != "current" {

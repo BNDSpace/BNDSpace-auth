@@ -105,7 +105,7 @@
         {{range .Items}}
           <tr>
             <td>{{date .CreatedAt}}</td>
-            <td><code>{{auditRef .Actor}}</code> → <code>{{auditRef .Target}}</code></td>
+            <td><code>{{.ActorRef}}</code> → <code>{{.TargetRef}}</code></td>
             <td>{{.Action}} · {{enum .Result}}</td>
             <td>{{if .Fields}}{{join .Fields " · "}}{{else}}—{{end}}</td>
           </tr>
@@ -120,13 +120,16 @@
     <a href="/admin/clients" {{if not .Client.ID}}aria-current="page"{{end}}>{{tr "client.add"}}</a>
     {{range .Items}}
       <a href="?id={{.ID}}" {{if eq .ID $.Client.ID}}aria-current="page"{{end}}>
-        {{.Name}} · {{.ID}}{{if not .Enabled}}{{tr "client.disabled"}}{{end}}
+        {{.Name}} · {{.ID}}{{if .Pending}}{{tr "client.pending"}}{{end}}{{if not .Enabled}}{{tr "client.disabled"}}{{end}}
       </a>
     {{end}}
   </nav>
   <form method="post">
     {{template "csrf" .}}
     {{with .Client}}
+      {{if .Pending}}
+        <p class="notice" role="status">{{if .NeedsSecret}}{{tr "client.retrySecret"}}{{else}}{{tr "client.retry"}}{{end}}</p>
+      {{end}}
       <label>{{tr "client.id"}}<input name="id" value="{{.ID}}" {{if .ID}}readonly{{end}} required></label>
       <label>{{tr "client.name"}}<input name="name" value="{{.Name}}" required></label>
       <label>{{tr "client.redirect"}}<textarea name="redirects" required>{{join .Redirects "\n"}}</textarea></label>

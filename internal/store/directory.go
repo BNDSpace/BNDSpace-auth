@@ -44,7 +44,7 @@ func (q *Queries) Session(ctx context.Context, v Versions, key string) (AccountV
 
 func (q *Queries) AuthorizedAccount(ctx context.Context, v Versions, sub, client, ref string, scopes []string) (AccountView, error) {
 	return q.oneAccount(ctx, `JOIN app_grants g ON a.sub=g.account_id JOIN clients c ON c.id=g.client_id
-    WHERE a.sub=$3 AND c.id=$4 AND c.enabled AND g.ref::text=$5 AND $6::text[] <@ c.scopes AND $6::text[] <@ g.scopes
+    WHERE a.sub=$3 AND c.id=$4 AND c.enabled AND c.sync_state='ready' AND g.ref::text=$5 AND $6::text[] <@ c.scopes AND $6::text[] <@ g.scopes
     AND NOT EXISTS(SELECT FROM revocations r WHERE r.account_id=a.sub AND kind='consent' AND target=c.id)`,
 		v.Privacy, v.Terms, sub, client, ref, scopes)
 }

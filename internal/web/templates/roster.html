@@ -92,7 +92,7 @@
   <div class="tags">{{range $k,$v:=.Preview.Stats}}<span class="tag">{{tr $k}} {{$v}}</span>{{end}}</div>
 </div>
 <form class="preview" method="post" action="/admin/import">
-  {{template "csrf" .}}<input type="hidden" name="preview" value="{{.ID}}">
+  {{template "csrf" .}}<input type="hidden" name="preview" value="{{.Preview.ID}}">
   <div class="table-wrap" role="region" tabindex="0" aria-label='{{tr "preview"}}'>
     <table>
       <thead><tr>
@@ -126,7 +126,7 @@
 </form>
 <form method="post" action="/admin/import">
   {{template "csrf" .}}<input type="hidden" name="confirm" value="yes">
-  <input type="hidden" name="preview" value="{{.ID}}">
+  <input type="hidden" name="preview" value="{{.Preview.ID}}">
   <button class="quiet" name="action" value="cancel">{{tr "preview.cancel"}}</button>
 </form>
 {{end}}

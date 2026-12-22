@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 
 	"bndspace-auth/internal/accounts"
 	"bndspace-auth/internal/problem"
@@ -14,6 +15,7 @@ import (
 type Service struct {
 	accounts *accounts.Directory
 	queries  *store.Queries
+	previews sync.Map // preview ID -> *importPlan or committingPreview
 }
 
 func New(directory *accounts.Directory, q *store.Queries) *Service {
@@ -77,25 +79,6 @@ func (s *Service) Rebind(ctx context.Context, key, id, name string) error {
 	})
 }
 
-func (s *Service) Preview(ctx context.Context, key string, data []byte, ext string) (p Preview, err error) {
-	in, err := Parse(data, ext)
-	if err != nil {
-		return p, err
-	}
-	err = s.accounts.Manage(ctx, key, func(t *accounts.Change) error {
-		old, err := rows(ctx, t.Q, store.ListRosterParams{})
-		if err != nil {
-			return err
-		}
-		p = compare(old, in)
-		p.Owner = t.Actor
-		p.Format = ext
-		p.Size = len(data)
-		return nil
-	})
-	return
-}
-
 func (s *Service) Edit(ctx context.Context, key string, e Entry, revision int64) error {
 	if err := e.normalize(); err != nil {
 		return problem.Invalid
@@ -116,16 +99,13 @@ func (s *Service) Edit(ctx context.Context, key string, e Entry, revision int64)
 	})
 }
 
-func (s *Service) Import(ctx context.Context, key string, p Preview, choice map[string]string) error {
-	return s.accounts.Manage(ctx, key, func(t *accounts.Change) error {
-		if t.Actor != p.Owner {
-			return problem.Denied
-		}
+func (s *Service) Import(ctx context.Context, key, id string, choice map[string]string) error {
+	return s.finishPreview(ctx, key, id, func(t *accounts.Change, p *importPlan) error {
 		rows, err := rows(ctx, t.Q, store.ListRosterParams{})
 		if err != nil {
 			return err
 		}
-		if version(rows) != p.Version {
+		if version(rows) != p.version {
 			return problem.Stale
 		}
 		for _, d := range p.Changes {
@@ -138,7 +118,7 @@ func (s *Service) Import(ctx context.Context, key string, p Preview, choice map[
 		if err != nil {
 			return err
 		}
-		batch, err := t.Q.RecordImport(ctx, store.RecordImportParams{Actor: t.Actor, Format: p.Format, FileBytes: int64(p.Size), Stats: stats})
+		batch, err := t.Q.RecordImport(ctx, store.RecordImportParams{Actor: t.Actor, Format: p.format, FileBytes: int64(p.size), Stats: stats})
 		if err != nil {
 			return err
 		}

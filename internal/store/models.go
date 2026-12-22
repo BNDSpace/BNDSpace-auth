@@ -8,22 +8,17 @@ import (
 	"time"
 )
 
-type AuditLog struct {
-	ID        int64
-	Actor     string
-	Target    string
-	Action    string
-	Fields    []string
-	Result    string
-	CreatedAt time.Time
-}
-
 type Client struct {
-	ID        string
-	Name      string
-	Public    bool
-	Redirects []string
-	Scopes    []string
-	Trusted   bool
-	Enabled   bool
+	ID             string
+	Name           string
+	Public         bool
+	Redirects      []string
+	Scopes         []string
+	Trusted        bool
+	Enabled        bool
+	Revision       int64
+	SyncState      string
+	SyncAttempts   int32
+	RetryAt        time.Time
+	RegistrationID string
 }

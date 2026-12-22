@@ -37,7 +37,7 @@ func New(pool *pgxpool.Pool, c *Config) *App {
 		Admin:  admin.New(directory, db.Queries, revocations, c.Origin, c.Send),
 		Auth:   auth.New(directory, db.Queries, revocations, c.Redis, c.Secret, c.TTL, c.Send),
 		Roster: roster.New(directory, db.Queries),
-		OAuth:  oauth.New(directory, db.Queries, c.Hydra, revocations, int(c.TTL.Seconds())),
+		OAuth:  oauth.New(directory, db, c.Hydra, revocations, int(c.TTL.Seconds())),
 	}
 }
 
@@ -52,6 +52,7 @@ func (s *App) Worker(ctx context.Context) {
 			return
 		case <-retry.C:
 			s.Revocations.Drain(ctx)
+			s.OAuth.RetryClientSync(ctx)
 		case <-clean.C:
 			s.db.CleanResets(ctx)
 			s.db.CleanSessions(ctx)

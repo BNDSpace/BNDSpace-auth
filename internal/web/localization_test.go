@@ -92,14 +92,3 @@ func TestAccountHeader(t *testing.T) {
 		}
 	}
 }
-
-func TestAuditReference(t *testing.T) {
-	const sub = "11111111-2222-3333-4444-555555555555"
-	ref := auditRef(sub)
-	if ref == "" || strings.Contains(ref, sub) || ref != auditRef(sub) || ref == auditRef("11111111-2222-3333-4444-555555555556") {
-		t.Fatal("audit references must be stable and distinguish participants without showing UUIDs")
-	}
-	if auditRef("ops:local") != "ops:local" {
-		t.Fatal("keep non-UUID audit labels readable")
-	}
-}

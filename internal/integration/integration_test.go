@@ -121,20 +121,26 @@ func fixture(t *testing.T) (*testApp, string, accounts.Account) {
 	return s, raw, a
 }
 
-func TestOIDC(t *testing.T) {
-	s, raw, dev := fixture(t)
-	key := accounts.Digest(raw)
-	ctx := t.Context()
-	for i := 0; i < 30; i++ {
+func waitForHydra(t *testing.T, s *testApp) {
+	t.Helper()
+	for range 30 {
 		r, err := http.Get(s.config.Hydra.Admin + "/health/ready")
 		if err == nil {
 			r.Body.Close()
 			if r.StatusCode == 200 {
-				break
+				return
 			}
 		}
 		time.Sleep(time.Second)
 	}
+	t.Fatal("Hydra did not become ready")
+}
+
+func TestOIDC(t *testing.T) {
+	s, raw, dev := fixture(t)
+	waitForHydra(t, s)
+	key := accounts.Digest(raw)
+	ctx := t.Context()
 	c := oauth.Client{ID: "test_" + accounts.Random()[:12], Name: "测试客户端", Public: true, Redirects: []string{"https://app.example.org/cb"}, Scopes: []string{"openid", "profile", "offline_access"}, Enabled: true, Trusted: true}
 	_, err := s.OAuth.SaveClient(ctx, key, c, false)
 	check(t, err)
@@ -241,6 +247,27 @@ func TestOIDC(t *testing.T) {
 	refresh := func(tok string, status int) tokens {
 		return exchange(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tok}}, status)
 	}
+	// A pending rename pauses the existing grant without revoking it. Restore
+	// the real adapter before checking that local state alone blocks access.
+	offline := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
+	defer offline.Close()
+	adminURL := s.config.Hydra.Admin
+	s.config.Hydra.Admin = offline.URL
+	c.Name = "Renamed client"
+	_, err = s.OAuth.SaveClient(ctx, key, c, false)
+	s.config.Hydra.Admin = adminURL
+	if err != problem.Key("errors.clientPending") {
+		t.Fatalf("expected pending sync, got %v", err)
+	}
+	if _, err = s.OAuth.UserInfo(ctx, first.Access); err == nil {
+		t.Fatal("pending client still had profile access")
+	}
+	refresh(first.Refresh, 400)
+	_, err = s.DB.Exec(ctx, "UPDATE clients SET retry_at=now() WHERE id=$1", c.ID)
+	check(t, err)
+	s.OAuth.RetryClientSync(ctx)
+	_, err = s.OAuth.UserInfo(ctx, first.Access)
+	check(t, err)
 	second := refresh(first.Refresh, 200)
 	if second.Refresh == "" || second.Refresh == first.Refresh {
 		t.Fatal("rotation failed")
@@ -252,12 +279,9 @@ func TestOIDC(t *testing.T) {
 		t.Fatal("userinfo accepted refresh token")
 	}
 	// A transient upstream failure must not reopen a grant or let the client refresh it.
-	offline := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
-	adminURL := s.config.Hydra.Admin
 	s.config.Hydra.Admin = offline.URL
 	check(t, s.OAuth.Revoke(ctx, key, c.ID))
 	s.config.Hydra.Admin = adminURL
-	offline.Close()
 	var waiting int
 	check(t, s.DB.QueryRow(ctx, "SELECT count(*) FROM revocations WHERE kind='consent' AND attempts=1").Scan(&waiting))
 	if waiting != 1 {

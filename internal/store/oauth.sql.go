@@ -9,19 +9,94 @@ import (
 	"context"
 )
 
-const clients = `-- name: Clients :many
-SELECT id, name, public, redirects, scopes, trusted, enabled FROM clients ORDER BY id
+const claimClientSync = `-- name: ClaimClientSync :one
+SELECT id, name, public, redirects, scopes, trusted, enabled, revision, sync_state, sync_attempts, retry_at, registration_id FROM clients
+WHERE sync_state <> 'ready' AND (
+    (id = $1::text AND revision = $2::bigint)
+    OR ($2::bigint = 0 AND retry_at <= now() AND (public OR sync_state = 'update'))
+)
+ORDER BY retry_at, id LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED
 `
 
-func (q *Queries) Clients(ctx context.Context) ([]Client, error) {
+type ClaimClientSyncParams struct {
+	ID       string
+	Revision int64
+}
+
+// A foreground save can claim only its own revision. Workers never issue one-time secrets.
+func (q *Queries) ClaimClientSync(ctx context.Context, arg ClaimClientSyncParams) (Client, error) {
+	row := q.db.QueryRow(ctx, claimClientSync, arg.ID, arg.Revision)
+	var i Client
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Public,
+		&i.Redirects,
+		&i.Scopes,
+		&i.Trusted,
+		&i.Enabled,
+		&i.Revision,
+		&i.SyncState,
+		&i.SyncAttempts,
+		&i.RetryAt,
+		&i.RegistrationID,
+	)
+	return i, err
+}
+
+const clientForEdit = `-- name: ClientForEdit :one
+SELECT id, name, public, redirects, scopes, trusted, enabled, revision, sync_state, sync_attempts, retry_at, registration_id FROM clients WHERE id=$1 FOR NO KEY UPDATE NOWAIT
+`
+
+// A sync in progress must never make the global write lock wait for Hydra.
+func (q *Queries) ClientForEdit(ctx context.Context, id string) (Client, error) {
+	row := q.db.QueryRow(ctx, clientForEdit, id)
+	var i Client
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Public,
+		&i.Redirects,
+		&i.Scopes,
+		&i.Trusted,
+		&i.Enabled,
+		&i.Revision,
+		&i.SyncState,
+		&i.SyncAttempts,
+		&i.RetryAt,
+		&i.RegistrationID,
+	)
+	return i, err
+}
+
+const clients = `-- name: Clients :many
+SELECT id, name, public, redirects, scopes, trusted, enabled,
+       sync_state <> 'ready' AS pending,
+       (NOT public AND sync_state IN ('create', 'rotate'))::boolean AS needs_secret
+FROM clients ORDER BY id
+`
+
+type ClientsRow struct {
+	ID          string
+	Name        string
+	Public      bool
+	Redirects   []string
+	Scopes      []string
+	Trusted     bool
+	Enabled     bool
+	Pending     bool
+	NeedsSecret bool
+}
+
+func (q *Queries) Clients(ctx context.Context) ([]ClientsRow, error) {
 	rows, err := q.db.Query(ctx, clients)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Client
+	var items []ClientsRow
 	for rows.Next() {
-		var i Client
+		var i ClientsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
@@ -30,6 +105,8 @@ func (q *Queries) Clients(ctx context.Context) ([]Client, error) {
 			&i.Scopes,
 			&i.Trusted,
 			&i.Enabled,
+			&i.Pending,
+			&i.NeedsSecret,
 		); err != nil {
 			return nil, err
 		}
@@ -41,8 +118,17 @@ func (q *Queries) Clients(ctx context.Context) ([]Client, error) {
 	return items, nil
 }
 
+const completeClientSync = `-- name: CompleteClientSync :exec
+UPDATE clients SET sync_state = 'ready', sync_attempts = 0 WHERE id = $1
+`
+
+func (q *Queries) CompleteClientSync(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, completeClientSync, id)
+	return err
+}
+
 const getClient = `-- name: GetClient :one
-SELECT id, name, public, redirects, scopes, trusted, enabled FROM clients WHERE id=$1
+SELECT id, name, public, redirects, scopes, trusted, enabled, revision, sync_state, sync_attempts, retry_at, registration_id FROM clients WHERE id=$1
 `
 
 func (q *Queries) GetClient(ctx context.Context, id string) (Client, error) {
@@ -56,6 +142,11 @@ func (q *Queries) GetClient(ctx context.Context, id string) (Client, error) {
 		&i.Scopes,
 		&i.Trusted,
 		&i.Enabled,
+		&i.Revision,
+		&i.SyncState,
+		&i.SyncAttempts,
+		&i.RetryAt,
+		&i.RegistrationID,
 	)
 	return i, err
 }
@@ -139,6 +230,55 @@ func (q *Queries) ListGrants(ctx context.Context, sub string) ([]ListGrantsRow, 
 	return items, nil
 }
 
+const lockClientForRefresh = `-- name: LockClientForRefresh :one
+SELECT id FROM clients WHERE id=$1 AND enabled AND sync_state='ready' FOR SHARE
+`
+
+// Concurrent refreshes may share a client. ClientForEdit fails fast until they finish.
+func (q *Queries) LockClientForRefresh(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, lockClientForRefresh, id)
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const loginSessionLinked = `-- name: LoginSessionLinked :one
+SELECT EXISTS (SELECT FROM login_sessions WHERE sid = $1 AND session_digest = $2)
+`
+
+type LoginSessionLinkedParams struct {
+	Sid           string
+	SessionDigest string
+}
+
+func (q *Queries) LoginSessionLinked(ctx context.Context, arg LoginSessionLinkedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, loginSessionLinked, arg.Sid, arg.SessionDigest)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const newGrantRef = `-- name: NewGrantRef :one
+SELECT gen_random_uuid()::text AS ref
+`
+
+func (q *Queries) NewGrantRef(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, newGrantRef)
+	var ref string
+	err := row.Scan(&ref)
+	return ref, err
+}
+
+const requireClientRegistration = `-- name: RequireClientRegistration :exec
+UPDATE clients SET sync_state = 'create', sync_attempts = 0 WHERE id = $1 AND NOT public
+`
+
+// A missing confidential registration needs an interactive save to issue its secret.
+func (q *Queries) RequireClientRegistration(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, requireClientRegistration, id)
+	return err
+}
+
 const revocationPending = `-- name: RevocationPending :one
 SELECT EXISTS (
     SELECT FROM revocations WHERE account_id = $1::text::uuid AND
@@ -166,11 +306,13 @@ func (q *Queries) RevocationPending(ctx context.Context, arg RevocationPendingPa
 	return exists, err
 }
 
-const saveClient = `-- name: SaveClient :exec
-INSERT INTO clients(id, name, public, redirects, scopes, trusted, enabled)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+const saveClient = `-- name: SaveClient :one
+INSERT INTO clients(id, name, public, redirects, scopes, trusted, enabled, sync_state, retry_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + interval '15 seconds')
 ON CONFLICT(id) DO UPDATE SET name = excluded.name, redirects = excluded.redirects, scopes = excluded.scopes,
-    trusted = excluded.trusted, enabled = excluded.enabled
+    trusted = excluded.trusted, enabled = excluded.enabled, revision = clients.revision + 1,
+    sync_state = excluded.sync_state, sync_attempts = 0, retry_at = excluded.retry_at
+RETURNING revision
 `
 
 type SaveClientParams struct {
@@ -181,10 +323,11 @@ type SaveClientParams struct {
 	Scopes    []string
 	Trusted   bool
 	Enabled   bool
+	SyncState string
 }
 
-func (q *Queries) SaveClient(ctx context.Context, arg SaveClientParams) error {
-	_, err := q.db.Exec(ctx, saveClient,
+func (q *Queries) SaveClient(ctx context.Context, arg SaveClientParams) (int64, error) {
+	row := q.db.QueryRow(ctx, saveClient,
 		arg.ID,
 		arg.Name,
 		arg.Public,
@@ -192,16 +335,18 @@ func (q *Queries) SaveClient(ctx context.Context, arg SaveClientParams) error {
 		arg.Scopes,
 		arg.Trusted,
 		arg.Enabled,
+		arg.SyncState,
 	)
-	return err
+	var revision int64
+	err := row.Scan(&revision)
+	return revision, err
 }
 
-const saveGrant = `-- name: SaveGrant :one
-INSERT INTO app_grants(account_id, client_id, scopes, approved, offline_approved)
-VALUES ($1::text::uuid, $2, $3, $4, $5)
+const saveGrant = `-- name: SaveGrant :exec
+INSERT INTO app_grants(account_id, client_id, scopes, approved, offline_approved, ref)
+VALUES ($1::text::uuid, $2, $3, $4, $5, $6::text::uuid)
 ON CONFLICT(account_id, client_id) DO UPDATE SET
     scopes = excluded.scopes, approved = excluded.approved, offline_approved = excluded.offline_approved, updated_at = now()
-RETURNING ref::text
 `
 
 type SaveGrantParams struct {
@@ -210,17 +355,28 @@ type SaveGrantParams struct {
 	Scopes          []string
 	Approved        []string
 	OfflineApproved []string
+	Ref             string
 }
 
-func (q *Queries) SaveGrant(ctx context.Context, arg SaveGrantParams) (string, error) {
-	row := q.db.QueryRow(ctx, saveGrant,
+func (q *Queries) SaveGrant(ctx context.Context, arg SaveGrantParams) error {
+	_, err := q.db.Exec(ctx, saveGrant,
 		arg.Sub,
 		arg.ClientID,
 		arg.Scopes,
 		arg.Approved,
 		arg.OfflineApproved,
+		arg.Ref,
 	)
-	var ref string
-	err := row.Scan(&ref)
-	return ref, err
+	return err
+}
+
+const scheduleClientSyncRetry = `-- name: ScheduleClientSyncRetry :exec
+UPDATE clients SET sync_attempts = sync_attempts + 1,
+    retry_at = statement_timestamp() + least(300, power(2, least(sync_attempts, 9))) * interval '1 second'
+WHERE id = $1
+`
+
+func (q *Queries) ScheduleClientSyncRetry(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, scheduleClientSyncRetry, id)
+	return err
 }

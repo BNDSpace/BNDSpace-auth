@@ -59,8 +59,8 @@ func (d *Directory) Session(ctx context.Context, key string) (Account, error) {
 	return Account(row), err
 }
 
-func (d *Directory) Authorized(ctx context.Context, sub, client, ref string, scopes []string) (Account, error) {
-	row, err := d.db.AuthorizedAccount(ctx, versions(), sub, client, ref, scopes)
+func Authorized(ctx context.Context, q *store.Queries, sub, client, ref string, scopes []string) (Account, error) {
+	row, err := q.AuthorizedAccount(ctx, versions(), sub, client, ref, scopes)
 	if err != nil {
 		return Account{}, err
 	}

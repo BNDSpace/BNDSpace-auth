@@ -134,10 +134,12 @@ func (h Client) decide(ctx context.Context, kind, code string, accept bool, body
 // Registration contains only the fields Hydra needs. Local policy fields
 // (trusted and enabled) stay in the authentication application.
 type Registration struct {
-	ID, Name, Secret  string
-	Public            bool
-	Redirects, Scopes []string
+	ID, Name, Secret, RegistrationID string
+	Public                           bool
+	Redirects, Scopes                []string
 }
+
+var ErrClientMissing = errors.New("Hydra client registration missing")
 
 func (h Client) SaveClient(ctx context.Context, c Registration, create bool) error {
 	method := "client_secret_basic"
@@ -152,14 +154,39 @@ func (h Client) SaveClient(ctx context.Context, c Registration, create bool) err
 		"client_id": c.ID, "client_name": c.Name, "grant_types": grants,
 		"redirect_uris": c.Redirects, "response_types": []string{"code"}, "scope": strings.Join(c.Scopes, " "),
 		"token_endpoint_auth_method": method,
+		"metadata":                   map[string]string{"registration_id": c.RegistrationID},
 	}
 	if c.Secret != "" {
 		body["client_secret"] = c.Secret
 	}
+	path := "clients/" + url.PathEscape(c.ID)
 	if create {
+		err := h.call(ctx, "POST", "clients", body, nil)
+		if !errors.Is(err, upstreamError(http.StatusConflict)) {
+			return err
+		}
+		// The prior POST may have succeeded despite a lost response. Reconcile
+		// only a registration created by this local row.
+		var existing struct {
+			Metadata struct {
+				RegistrationID string `json:"registration_id"`
+			}
+		}
+		if err = h.call(ctx, "GET", path, nil, &existing); err != nil {
+			return err
+		}
+		if c.RegistrationID == "" || existing.Metadata.RegistrationID != c.RegistrationID {
+			return problem.Denied
+		}
+	}
+	err := h.call(ctx, "PUT", path, body, nil)
+	if !create && errors.Is(err, upstreamError(http.StatusNotFound)) {
+		if !c.Public && c.Secret == "" {
+			return ErrClientMissing
+		}
 		return h.call(ctx, "POST", "clients", body, nil)
 	}
-	return h.call(ctx, "PUT", "clients/"+url.PathEscape(c.ID), body, nil)
+	return err
 }
 
 func (h Client) DeleteClient(ctx context.Context, id string) error {

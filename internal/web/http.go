@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"bndspace-auth/internal/accounts"
@@ -29,8 +28,7 @@ var assets embed.FS
 
 type web struct {
 	*app.App
-	pages    map[i18n.Locale]*template.Template
-	previews sync.Map
+	pages map[i18n.Locale]*template.Template
 }
 type page map[string]any
 
@@ -40,8 +38,7 @@ func templates() map[i18n.Locale]*template.Template {
 		funcs := template.FuncMap{
 			"tr": locale.Text, "enum": locale.Enum, "scope": func(k string) string { return locale.Text(oauth.ScopeNames[k]) },
 			"contains": slices.Contains[[]string, string], "join": strings.Join,
-			"auditRef": auditRef,
-			"date":     func(v time.Time) string { return v.UTC().Format("2006-01-02 15:04 UTC") },
+			"date": func(v time.Time) string { return v.UTC().Format("2006-01-02 15:04 UTC") },
 		}
 		pages[locale] = template.Must(template.New("pages").Funcs(funcs).ParseFS(assets, "templates/*.html"))
 	}

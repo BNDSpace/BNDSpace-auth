@@ -16,6 +16,19 @@ func IsDuplicate(err error) bool {
 	return errors.As(err, &pg) && pg.Code == "23505"
 }
 
+func IsLocked(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "55P03"
+}
+
+// CommitRolledBack is for errors returned by COMMIT itself. A dropped
+// connection after sending COMMIT does not establish the transaction outcome.
+func CommitRolledBack(err error) bool {
+	var pg *pgconn.PgError
+	return errors.Is(err, pgx.ErrTxCommitRollback) || pgconn.SafeToRetry(err) ||
+		(errors.As(err, &pg) && pg.Severity == "ERROR" && pg.Code != "40003" && pg.Code != "08007")
+}
+
 type Database struct {
 	*Queries
 	pool *pgxpool.Pool

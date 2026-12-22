@@ -52,5 +52,7 @@ func (t *Change) Lookup(sub string) (Account, error) {
 }
 
 func (t *Change) Audit(target, action string, fields ...string) error {
-	return t.Q.WriteAudit(t.ctx, store.WriteAuditParams{Actor: t.Actor, Target: target, Action: action, Fields: append([]string{}, fields...)})
+	return t.Q.WriteAudit(t.ctx, store.WriteAuditParams{
+		Actor: t.Actor, Target: target, Action: action, Fields: append([]string{}, fields...), Result: "success",
+	})
 }
