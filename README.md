@@ -33,6 +33,8 @@ make up
 make bootstrap-dev
 ```
 
+[Dockerfile](Dockerfile) 通过 `DEPS` 选择依赖来源。默认的 `online` 阶段下载 Go 模块，`LOCAL_DEPS=1` 通过 [Compose 覆盖配置](deploy/offline.yaml) 选择 `offline` 阶段并传入本地 vendor 目录。两者共用编译、测试和非 root 运行镜像。离线构建需要预先缓存基础镜像和 Go 模块。
+
 若 Docker 构建时无法连接 Go 模块代理，但宿主机已有 Go 1.27.4 和对应模块缓存，可以使用以下方式。`VENDOR_DIR` 默认是工作区的 `../.scratch/auth-deps`，仅用作临时构建上下文。
 
 ```sh
