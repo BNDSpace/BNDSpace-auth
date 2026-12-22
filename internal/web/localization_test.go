@@ -70,3 +70,36 @@ func TestTemplateTranslations(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountHeader(t *testing.T) {
+	account := accounts.Account{Sub: "11111111-2222-3333-4444-555555555555", Identity: "staff", Nick: "example"}
+	for locale, tpl := range templates() {
+		var b bytes.Buffer
+		check(t, tpl.ExecuteTemplate(&b, "layout", page{"Page": "account", "A": account, "Locale": string(locale)}))
+		html := b.String()
+		if strings.Contains(html, account.Sub) || !strings.Contains(html, account.Nick) {
+			t.Errorf("%s: profile should show the username without the UUID", locale)
+		}
+		header, _, _ := strings.Cut(html, "</header>")
+		if strings.Contains(header, ">"+locale.Text("logout")+"<") || !strings.Contains(header, "aria-label='"+locale.Text("logout")+"'") {
+			t.Errorf("%s: expected a labeled icon-only logout button", locale)
+		}
+		for _, lang := range i18n.Available {
+			option := `name="locale" value="` + string(lang) + `" lang="` + string(lang) + `"`
+			if !strings.Contains(header, option) || strings.Contains(header, option+` aria-current="true"`) != (lang == locale) {
+				t.Errorf("%s: incorrect language option %s", locale, lang)
+			}
+		}
+	}
+}
+
+func TestAuditReference(t *testing.T) {
+	const sub = "11111111-2222-3333-4444-555555555555"
+	ref := auditRef(sub)
+	if ref == "" || strings.Contains(ref, sub) || ref != auditRef(sub) || ref == auditRef("11111111-2222-3333-4444-555555555556") {
+		t.Fatal("audit references must be stable and distinguish participants without showing UUIDs")
+	}
+	if auditRef("ops:local") != "ops:local" {
+		t.Fatal("keep non-UUID audit labels readable")
+	}
+}

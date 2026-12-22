@@ -16,7 +16,6 @@
         <span class="tag">{{enum .Status}}</span>
         {{if .StudentID}}<span class="tag">{{.StudentID}} · {{enum .Enrollment}}</span>{{end}}
       </div>
-      <code>{{.Sub}}</code>
       {{if ne .Sub $.A.Sub}}
         <details>
           <summary>{{tr "accounts.manage"}}<span class="sr-only"> {{.Nick}}</span></summary>
@@ -106,7 +105,7 @@
         {{range .Items}}
           <tr>
             <td>{{date .CreatedAt}}</td>
-            <td><code>{{.Actor}}</code> → <code>{{.Target}}</code></td>
+            <td><code>{{auditRef .Actor}}</code> → <code>{{auditRef .Target}}</code></td>
             <td>{{.Action}} · {{enum .Result}}</td>
             <td>{{join .Fields " · "}} {{.Reason}}</td>
           </tr>

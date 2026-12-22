@@ -2,15 +2,27 @@ package web
 
 import (
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
+	"bndspace-auth/internal/accounts"
 	"bndspace-auth/internal/admin"
 	"bndspace-auth/internal/oauth"
 	"bndspace-auth/internal/problem"
 
 	"github.com/labstack/echo/v4"
 )
+
+var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+// Keep repeated audit participants recognizable without displaying their UUID.
+func auditRef(value string) string {
+	if uuidPattern.MatchString(value) {
+		return "#" + accounts.Digest(value)[:12]
+	}
+	return value
+}
 
 func (w *web) adminRoutes(e *echo.Echo) {
 	for path, h := range map[string]echo.HandlerFunc{

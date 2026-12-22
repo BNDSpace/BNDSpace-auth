@@ -54,18 +54,25 @@
       </div>
     {{end}}
     <div class="actions">
-      <form action="/language" method="post" aria-label='{{tr "language"}}'>
-        {{template "csrf" .}}
-        <input type="hidden" name="next" value="{{.URI}}">
-        <button class="outline" name="locale" title='{{tr "language.apply"}}' value="{{if eq .Locale "en"}}zh-CN{{else}}en{{end}}">
-          {{template "icon" "language"}}{{if eq .Locale "en"}}<span lang="zh-CN">中文</span>{{else}}<span lang="en">English</span>{{end}}
-        </button>
-      </form>
-      <button type="button" hidden class="outline theme" data-theme-toggle data-auto='{{tr "theme.auto"}}' data-light='{{tr "theme.light"}}' data-dark='{{tr "theme.dark"}}'>
+      <details class="language">
+        <summary class="outline icon-button" aria-label='{{tr "language.apply"}}'>{{template "icon" "language"}}</summary>
+        <div class="language-panel">
+          <form action="/language" method="post" aria-label='{{tr "language"}}'>
+            {{template "csrf" .}}
+            <input type="hidden" name="next" value="{{.URI}}">
+            <button name="locale" value="zh-CN" lang="zh-CN" {{if eq .Locale "zh-CN"}}aria-current="true"{{end}}>中文</button>
+            <button name="locale" value="en" lang="en" {{if eq .Locale "en"}}aria-current="true"{{end}}>EN</button>
+          </form>
+        </div>
+      </details>
+      <button type="button" hidden class="outline icon-button theme" data-theme-toggle data-auto='{{tr "theme.auto"}}' data-light='{{tr "theme.light"}}' data-dark='{{tr "theme.dark"}}'>
         {{template "icon" "device-desktop"}}{{template "icon" "sun"}}{{template "icon" "moon"}}
       </button>
       {{if .A.Sub}}
-        <form method="post" action="/logout">{{template "csrf" .}}<button class="outline logout" aria-label='{{tr "logout"}}'>{{template "icon" "logout"}}<span>{{tr "logout"}}</span></button></form>
+        <form method="post" action="/logout">
+          {{template "csrf" .}}
+          <button class="outline icon-button" aria-label='{{tr "logout"}}'>{{template "icon" "logout"}}</button>
+        </form>
       {{else}}
         <a class="outline guest" href="/login">{{tr "login"}}</a>
         <a class="button guest" href="/register">{{tr "register.short"}}</a>

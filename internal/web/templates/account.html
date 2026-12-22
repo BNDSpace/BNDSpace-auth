@@ -13,7 +13,6 @@
         <dt>{{tr "student_id"}}</dt><dd>{{.A.StudentID}}</dd>
         <dt>{{tr "grade"}}</dt><dd>{{.A.Division}} {{tr "grade.number" .A.Grade}} · {{enum .A.Enrollment}}</dd>
       {{end}}
-      <dt>{{tr "account.id"}}</dt><dd><code>{{.A.Sub}}</code></dd>
     </dl>
     {{if and (eq .A.Identity "student") (not .A.StudentID)}}
       <h3>{{tr "student.complete"}}</h3>

@@ -1,5 +1,36 @@
 const messages = document.body.dataset
 
+// The native disclosure also works by tap or keyboard without hover.
+const language = document.querySelector(".language")
+const trigger = language.querySelector("summary")
+let preview = false
+language.addEventListener("pointerenter", event => {
+  if (event.pointerType !== "mouse" || language.open) return
+  language.open = true
+  preview = true
+})
+trigger.addEventListener("click", event => {
+  // A click on the hover preview should keep the choices available.
+  if (preview && language.open && event.detail > 0) event.preventDefault()
+  preview = false
+})
+language.addEventListener("pointerleave", event => {
+  if (event.pointerType === "mouse" && !language.matches(":focus-within")) {
+    language.open = false
+  }
+})
+language.addEventListener("focusout", event => {
+  if (event.relatedTarget && !language.contains(event.relatedTarget)) language.open = false
+})
+document.addEventListener("pointerdown", event => {
+  if (!language.contains(event.target)) language.open = false
+})
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || !language.open) return
+  if (language.matches(":focus-within")) trigger.focus()
+  language.open = false
+})
+
 function solve() {
   return new Promise((resolve, reject) => {
     const worker = new Worker("/static/proof.js")
