@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"crypto/hmac"
 	"embed"
 	"errors"
 	"fmt"
@@ -121,109 +120,34 @@ func New(s *app.App) http.Handler {
 	})
 	e.POST("/code", w.code)
 	e.POST("/oauth2/token", w.exchange)
-	e.Match([]string{"GET", "POST"}, "/userinfo", w.userInfo)
-	for path, h := range map[string]echo.HandlerFunc{
-		"/": w.home, "/login": w.login, "/register": w.signup, "/invite": w.signup,
-		"/reset": w.reset, "/recover": w.reset, "/terms": w.document, "/privacy": w.document, "/oauth-error": w.oauthError,
-		"/account": w.account, "/logout": w.account, "/rebind": w.account, "/update": w.account, "/revoke": w.account,
-		"/agreements": w.account, "/consent": w.account,
-	} {
-		e.Match([]string{"GET", "POST"}, path, h)
-	}
+	e.GET("/userinfo", w.userInfo)
+	e.POST("/userinfo", w.userInfo)
+	e.GET("/oauth-error", w.oauthError)
+	e.GET("/", w.home)
+	e.GET("/terms", w.document)
+	e.GET("/privacy", w.document)
+	e.GET("/login", w.login)
+	e.POST("/login", w.login)
+	e.GET("/register", w.signup)
+	e.POST("/register", w.signup)
+	e.GET("/invite", w.signup)
+	e.POST("/invite", w.signup)
+	e.GET("/reset", w.reset)
+	e.POST("/reset", w.reset)
+	e.GET("/recover", w.reset)
+	e.POST("/recover", w.reset)
+
+	e.POST("/logout", w.logout, signedIn)
+	e.POST("/agreements", w.agreements, signedIn)
+	e.GET("/account", w.account, signedIn, w.requireAgreements)
+	e.POST("/rebind", w.rebind, signedIn, w.requireAgreements)
+	e.POST("/update", w.update, signedIn, w.requireAgreements)
+	e.POST("/revoke", w.revoke, signedIn, w.requireAgreements)
+	e.GET("/consent", w.consent, signedIn, w.requireAgreements)
+	e.POST("/consent", w.consent, signedIn, w.requireAgreements)
 	w.adminRoutes(e)
 	return e
 }
-
-const cookieName = "__Host-bnds"
-
-func cookie(c *echo.Context, name string) string {
-	v, err := c.Cookie(name)
-	if err != nil {
-		return ""
-	}
-	return v.Value
-}
-
-func setCookie(c *echo.Context, name, raw string, maxAge int) {
-	c.SetCookie(&http.Cookie{Name: name, Value: raw, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
-}
-
-func sessionKey(c *echo.Context) string { return accounts.Digest(cookie(c, cookieName)) }
-
-func (w *web) protect(next echo.HandlerFunc) echo.HandlerFunc {
-	return func(c *echo.Context) (err error) {
-		defer func() {
-			if recover() != nil {
-				err = errors.New("internal error")
-			}
-		}()
-		r := c.Request()
-		locale := i18n.Pick(cookie(c, "__Host-language"), r.Header.Get("Accept-Language"))
-		ctx := i18n.With(r.Context(), locale)
-		r = r.WithContext(ctx)
-		c.SetRequest(r)
-		c.Response().Header().Set("Content-Language", string(locale))
-		c.Response().Header().Set("Vary", "Accept-Language, Cookie")
-		h := c.Response().Header()
-		h.Set("Cache-Control", "no-store")
-		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-		// Native form submissions need Origin. Keep paths and query strings out of Referer.
-		h.Set("Referrer-Policy", "strict-origin")
-		h.Set("X-Content-Type-Options", "nosniff")
-		if strings.HasPrefix(c.Path(), "/static/") || c.Path() == "/healthz" {
-			return next(c)
-		}
-		limit := int64(64 << 10)
-		if c.Path() == "/admin/import" {
-			limit = 12 << 20
-		}
-		r.Body = http.MaxBytesReader(c.Response(), r.Body, limit)
-		if err = w.Auth.Quota(ctx, "global", 12000, time.Minute); err != nil {
-			return err
-		}
-		if err = w.Auth.Quota(ctx, "ip:"+c.RealIP(), 360, time.Minute); err != nil {
-			return err
-		}
-		if c.Path() == "/oauth2/token" || c.Path() == "/userinfo" {
-			return next(c)
-		}
-		raw := cookie(c, "__Host-csrf")
-		if raw == "" {
-			raw = accounts.Random()
-			setCookie(c, "__Host-csrf", raw, 0)
-		}
-		csrf := w.Auth.CSRF(raw, sessionKey(c))
-		c.Set("csrf", csrf)
-		if r.Method == "POST" {
-			if r.Header.Get("Origin") != w.Origin {
-				slog.Warn("form rejected", "reason", "origin", "route", c.Path())
-				return problem.Denied
-			}
-			if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
-				if err = r.ParseMultipartForm(10 << 20); err != nil {
-					return problem.Invalid
-				}
-				defer r.MultipartForm.RemoveAll()
-			} else if err = r.ParseForm(); err != nil {
-				return problem.Invalid
-			}
-			if !hmac.Equal([]byte(csrf), []byte(r.PostForm.Get("csrf"))) {
-				slog.Warn("form rejected", "reason", "csrf", "route", c.Path())
-				return problem.Denied
-			}
-		}
-		if cookie(c, cookieName) != "" {
-			a, err := w.Accounts.Session(ctx, sessionKey(c))
-			if err != nil && !accounts.IsMissing(err) {
-				return err
-			}
-			c.Set("account", a)
-		}
-		return next(c)
-	}
-}
-
-func current(c *echo.Context) accounts.Account { a, _ := c.Get("account").(accounts.Account); return a }
 
 func (w *web) render(c *echo.Context, status int, name string, v page) error {
 	if v == nil {

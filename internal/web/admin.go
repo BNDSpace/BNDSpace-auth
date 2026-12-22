@@ -7,32 +7,24 @@ import (
 
 	"bndspace-auth/internal/admin"
 	"bndspace-auth/internal/oauth"
-	"bndspace-auth/internal/problem"
 
 	"github.com/labstack/echo/v5"
 )
 
 func (w *web) adminRoutes(e *echo.Echo) {
-	for path, h := range map[string]echo.HandlerFunc{
-		"/admin":          func(c *echo.Context) error { return redirect(c, "/admin/accounts") },
-		"/admin/accounts": w.accountsPage, "/admin/invites": w.invitesPage, "/admin/roster": w.rosterPage,
-		"/admin/import": w.importPage, "/admin/audit": w.auditPage, "/admin/settings": w.settingsPage, "/admin/clients": w.clientsPage,
-	} {
-		e.Match([]string{"GET", "POST"}, path, h, managerOnly)
-	}
-}
-
-func managerOnly(next echo.HandlerFunc) echo.HandlerFunc {
-	return func(c *echo.Context) error {
-		a := current(c)
-		if !a.Manager() || ((c.Path() == "/admin/clients" || c.Path() == "/admin/settings") && !a.Developer()) {
-			return problem.Denied
-		}
-		if c.Request().Method == "POST" && fields(c)("confirm") != "yes" {
-			return problem.Key("errors.confirm")
-		}
-		return next(c)
-	}
+	e.GET("/admin", func(c *echo.Context) error { return redirect(c, "/admin/accounts") }, managerOnly)
+	e.GET("/admin/accounts", w.accountsPage, managerOnly)
+	e.POST("/admin/accounts", w.accountsPage, managerOnly)
+	e.GET("/admin/invites", w.invitesPage, managerOnly)
+	e.POST("/admin/invites", w.invitesPage, managerOnly)
+	e.GET("/admin/roster", w.rosterPage, managerOnly)
+	e.POST("/admin/roster", w.rosterPage, managerOnly)
+	e.POST("/admin/import", w.importPage, managerOnly)
+	e.GET("/admin/audit", w.auditPage, managerOnly)
+	e.GET("/admin/settings", w.settingsPage, developerOnly, managerOnly)
+	e.POST("/admin/settings", w.settingsPage, developerOnly, managerOnly)
+	e.GET("/admin/clients", w.clientsPage, developerOnly, managerOnly)
+	e.POST("/admin/clients", w.clientsPage, developerOnly, managerOnly)
 }
 
 func (w *web) accountsPage(c *echo.Context) error {

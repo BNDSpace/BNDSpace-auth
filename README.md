@@ -8,7 +8,7 @@ HTTP 和运维 CLI 共用一个 Go 程序。[启动入口](cmd/bndspace-auth/mai
 
 | 要修改的行为 | 从这里开始 |
 | --- | --- |
-| 路由、表单、页面和静态资源 | [web](internal/web/) 解析输入、调用业务模块并渲染响应 |
+| HTTP 与页面 | [路由和渲染](internal/web/http.go)、[中间件](internal/web/middleware.go)、[公共页面](internal/web/public.go)、[账号中心](internal/web/account.go)、[OAuth](internal/web/oauth.go)、[后台](internal/web/admin.go)、[名册](internal/web/roster.go) |
 | 身份、后台资格和协议版本 | [accounts](internal/accounts/) 判断权限、解析会话、在写入前重新核实操作者 |
 | 注册、凭据、会话和邮件验证码 | [auth](internal/auth/) 负责注册激活、登录、找回密码和账号中心操作 |
 | 后台与运维操作 | [admin](internal/admin/) 处理邀请、角色、纠错、封禁、重置、注册设置和审计查询 |

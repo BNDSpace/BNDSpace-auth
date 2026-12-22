@@ -34,3 +34,16 @@ func (w *web) userInfo(c *echo.Context) error {
 	c.Response().Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 	return c.JSON(401, page{"error": "invalid_token"})
 }
+
+func (w *web) consent(c *echo.Context) error {
+	code := fields(c)("consent_challenge")
+	decision := c.Request().PostForm.Get("decision")
+	view, next, err := w.OAuth.Consent(c.Request().Context(), sessionKey(c), code, decision)
+	if err != nil {
+		return err
+	}
+	if !view.Ask {
+		return redirect(c, next)
+	}
+	return w.render(c, 200, "consent", page{"Consent": view, "Code": code})
+}

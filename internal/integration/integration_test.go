@@ -230,6 +230,20 @@ func TestOIDC(t *testing.T) {
 	if len(info) != 4 || info["name"] != student.RealName || info["sub"] != dev.Sub || info["nickname"] != dev.Nickname {
 		t.Fatal("unexpected claims")
 	}
+	for _, method := range []string{"GET", "POST"} {
+		req := httptest.NewRequest(method, "/userinfo", nil)
+		req.Header.Set("Authorization", "Bearer "+first.Access)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s UserInfo: %d", method, rec.Code)
+		}
+		var fields map[string]any
+		check(t, json.Unmarshal(rec.Body.Bytes(), &fields))
+		if fields["sub"] != dev.Sub || fields["name"] != student.RealName {
+			t.Fatal("unexpected HTTP UserInfo")
+		}
+	}
 	var links int
 	check(t, s.DB.QueryRow(ctx, "SELECT count(*) FROM login_sessions WHERE session_digest=$1", key).Scan(&links))
 	if links == 0 {

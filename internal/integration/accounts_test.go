@@ -3,6 +3,7 @@ package integration
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
@@ -430,4 +431,61 @@ func TestStudentProfileBinding(t *testing.T) {
 	if len(rows) != 1 || rows[0].Sub != "" || rows[0].RealName != e.RealName || rows[0].Grade != 7 {
 		t.Fatal("profile lost on account deletion")
 	}
+}
+
+func TestAccountRoutes(t *testing.T) {
+	s, raw, dev := fixture(t)
+	ctx := t.Context()
+	h := web.New(s.App)
+	send := func(path, session string, form url.Values) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest("GET", path, nil)
+		if form != nil {
+			form.Set("csrf", s.Auth.CSRF("csrf-cookie", accounts.Digest(session)))
+			r = httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			r.Header.Set("Origin", s.Origin)
+			r.AddCookie(&http.Cookie{Name: "__Host-csrf", Value: "csrf-cookie"})
+		}
+		if session != "" {
+			r.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session})
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+	redirect := func(r *httptest.ResponseRecorder, location string) {
+		t.Helper()
+		if r.Code != 303 || r.Header().Get("Location") != location {
+			t.Fatalf("got %d %q, want redirect to %q", r.Code, r.Header().Get("Location"), location)
+		}
+	}
+	for _, path := range []string{"/account", "/consent"} {
+		redirect(send(path, "", nil), "/login")
+	}
+	_, err := s.owner.Exec(ctx, "DELETE FROM agreements WHERE account_id=$1", dev.Sub)
+	check(t, err)
+	for _, path := range []string{"/account", "/consent"} {
+		r := send(path+"?login_challenge=abc", raw, nil)
+		if r.Code != 200 || !strings.Contains(r.Body.String(), `action="/agreements"`) || !strings.Contains(r.Body.String(), `value="abc"`) {
+			t.Fatalf("%s missing agreement or challenge", path)
+		}
+	}
+	if r := send("/agreements", raw, url.Values{}); r.Code != 400 {
+		t.Fatalf("missing agreement: %d", r.Code)
+	}
+	redirect(send("/agreements", raw, url.Values{"age": {"yes"}, "privacy": {accounts.PrivacyVersion}, "terms": {accounts.TermsVersion}, "login_challenge": {"a+b"}}), "/account?login_challenge=a%2Bb")
+	redirect(send("/account?login_challenge=a%2Bb", raw, nil), "/login?login_challenge=a%2Bb")
+	redirect(send("/update", raw, url.Values{"kind": {"nickname"}, "old": {s.password}, "value": {"updated"}}), "/account")
+	other, err := s.Auth.Login(ctx, "updated", s.password)
+	check(t, err)
+	redirect(send("/logout", raw, url.Values{}), "/login")
+	redirect(send("/account", raw, nil), "/login")
+	if r := send("/account", other, nil); r.Code != 200 {
+		t.Fatal("other session ended")
+	}
+	third, err := s.Auth.Login(ctx, "updated", s.password)
+	check(t, err)
+	redirect(send("/logout", other, url.Values{"all": {"yes"}}), "/login")
+	redirect(send("/account", third, nil), "/login")
 }

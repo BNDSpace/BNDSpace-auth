@@ -24,6 +24,10 @@ func TestLocalizedRouteErrors(t *testing.T) {
 	}{
 		{http.MethodGet, "/missing", http.StatusNotFound, "errors.notFound"},
 		{http.MethodPut, "/login", http.StatusMethodNotAllowed, "errors.invalidRequest"},
+		{http.MethodGet, "/logout", http.StatusMethodNotAllowed, "errors.invalidRequest"},
+		{http.MethodGet, "/update", http.StatusMethodNotAllowed, "errors.invalidRequest"},
+		{http.MethodGet, "/rebind", http.StatusMethodNotAllowed, "errors.invalidRequest"},
+		{http.MethodGet, "/revoke", http.StatusMethodNotAllowed, "errors.invalidRequest"},
 	} {
 		for _, locale := range i18n.Available {
 			req := httptest.NewRequest(tc.method, tc.path, nil)

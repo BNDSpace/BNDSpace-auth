@@ -40,9 +40,6 @@ func (w *web) rosterPage(c *echo.Context) error {
 }
 
 func (w *web) importPage(c *echo.Context) error {
-	if c.Request().Method != "POST" {
-		return redirect(c, "/admin/roster")
-	}
 	ctx, key := c.Request().Context(), sessionKey(c)
 	form := c.Request().PostForm
 	if id := form.Get("preview"); id != "" {
