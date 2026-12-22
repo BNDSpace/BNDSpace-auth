@@ -91,7 +91,7 @@ make LOCAL_DEPS=1 test
 
 Logo 来自 BNDSphere 的 `frontend/public`，附[原项目许可证](internal/web/BNDSpace-LICENSE)。[图标](internal/web/static/icons.svg) 取自主站同版本的 Tabler Icons 3.46.0，内含 MIT 许可声明。
 
-页面、错误、邮件、权限说明、导入差异和 CLI 提示使用 [简体中文](internal/i18n/zh-CN.json) 和 [英文](internal/i18n/en.json) 语言包。顶栏选择优先于 `Accept-Language`，未匹配时回退到 `zh-CN`。CLI 按 `LANG` 选择。切换语言不改变授权范围、学校提供的年级标签、审计事件标识和数据库枚举。对外枚举保留 `current / alumni`。
+页面、网页错误、邮件、权限说明和导入差异使用 [简体中文](internal/i18n/zh-CN.json) 和 [英文](internal/i18n/en.json) 语言包。顶栏选择优先于 `Accept-Language`，未匹配时回退到 `zh-CN`。服务日志、CLI 提示和命令报错固定使用英文。`invite-dev` 发送的邀请邮件仍按 `LANG` 选择语言。切换语言不改变授权范围、学校提供的年级标签、审计事件标识和数据库枚举。对外枚举保留 `current / alumni`。
 
 修改文案时维护两套语言文件与参数顺序。模板使用 `tr`，脚本从页面读取本地化消息。协议文本当前为开发草案，发布前需确认两种语言的正式内容和版本号。要求重新同意时更新 [协议版本](internal/accounts/agreements.go) 中的 `PrivacyVersion` 或 `TermsVersion`。
 

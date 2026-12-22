@@ -35,6 +35,6 @@ func TestLanguageChoice(t *testing.T) {
 		}
 	}
 	if Environment("en_US.UTF-8") != "en" {
-		t.Fatal("CLI locale")
+		t.Fatal("invitation email locale")
 	}
 }

@@ -70,7 +70,7 @@ func New(s *app.App) http.Handler {
 			status = 429
 		case problem.Classify(err) == problem.Unavailable:
 			status = 503
-			slog.Warn("请求未完成", "route", c.Path(), "type", fmt.Sprintf("%T", err))
+			slog.Warn("Request failed", "route", c.Path(), "type", fmt.Sprintf("%T", err))
 		}
 		if c.Path() == "/oauth2/token" {
 			c.JSON(status, page{"error": "temporarily_unavailable"})
@@ -242,7 +242,7 @@ func (w *web) render(c echo.Context, status int, name string, v page) error {
 	v["Terms"] = accounts.TermsVersion
 	var b bytes.Buffer
 	if err := w.pages[locale].ExecuteTemplate(&b, "layout", v); err != nil {
-		slog.Error("页面渲染失败", "template", name, "error", err)
+		slog.Error("Failed to render page", "template", name, "error", err)
 		return err
 	}
 	return c.HTMLBlob(status, b.Bytes())

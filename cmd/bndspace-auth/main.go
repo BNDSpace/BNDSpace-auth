@@ -25,10 +25,9 @@ import (
 )
 
 func main() {
-	locale := i18n.Environment(os.Getenv("LANG"))
-	if err := run(i18n.With(context.Background(), locale)); err != nil {
+	if err := run(context.Background()); err != nil {
 		// Never print arbitrary database errors containing submitted values.
-		slog.Error(locale.Text("ops.failure"), "type", fmt.Sprintf("%T", err), "message", problem.Message(locale, err))
+		slog.Error("Command failed", "type", fmt.Sprintf("%T", err), "message", problem.Message("en", err))
 		os.Exit(1)
 	}
 }
@@ -71,7 +70,7 @@ func run(parent context.Context) error {
 		defer done()
 		server.Shutdown(shutdown)
 	}()
-	slog.Info("bndspace-auth 已启动", "origin", s.Origin)
+	slog.Info("bndspace-auth started", "origin", s.Origin)
 	if err = server.ListenAndServe(); errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
@@ -80,7 +79,7 @@ func run(parent context.Context) error {
 func operate(ctx context.Context, s *app.App, cmd string) error {
 	reader := bufio.NewReader(os.Stdin)
 	read := func(prompt string) string {
-		fmt.Print(i18n.From(ctx).Text(prompt) + " > ")
+		fmt.Print(prompt + " > ")
 		v, _ := reader.ReadString('\n')
 		return strings.TrimSpace(v)
 	}
@@ -88,15 +87,15 @@ func operate(ctx context.Context, s *app.App, cmd string) error {
 	if u, err := user.Current(); err == nil && u.Username != "" {
 		operator += "/" + u.Username
 	}
-	who := read("ops.who")
+	who := read("Operator ID")
 	if who == "" {
 		return errors.New("missing operator")
 	}
 	operator += "/" + who
 	switch cmd {
 	case "bootstrap-dev":
-		in := auth.Registration{Nick: read("nickname"), Name: read("name"), Email: read("email")}
-		fmt.Print(i18n.From(ctx).Text("password") + " > ")
+		in := auth.Registration{Nick: read("Username"), Name: read("Full name"), Email: read("Email")}
+		fmt.Print("Password > ")
 		pass, err := term.ReadPassword(int(os.Stdin.Fd()))
 		fmt.Println()
 		if err != nil {
@@ -105,13 +104,14 @@ func operate(ctx context.Context, s *app.App, cmd string) error {
 		in.Password = string(pass)
 		return s.Auth.Bootstrap(ctx, operator, in)
 	case "grant-dev", "revoke-dev":
-		return s.Admin.OperatorRole(ctx, operator, read("ops.target"), cmd == "grant-dev")
+		return s.Admin.OperatorRole(ctx, operator, read("Target account sub"), cmd == "grant-dev")
 	case "invite-dev":
-		in := admin.Invite{Identity: read("ops.identity"), Email: read("email"), Role: "dev"}
+		in := admin.Invite{Identity: read("Identity (student / staff)"), Email: read("Email"), Role: "dev"}
 		if in.Identity == "staff" {
-			in.Name = read("name")
+			in.Name = read("Full name")
 		}
-		return s.Admin.InviteDev(ctx, operator, in)
+		mailLocale := i18n.Environment(os.Getenv("LANG"))
+		return s.Admin.InviteDev(i18n.With(ctx, mailLocale), operator, in)
 	default:
 		fmt.Println("serve | migrate | bootstrap-dev | grant-dev | revoke-dev | invite-dev")
 		return errors.New("unknown command")
