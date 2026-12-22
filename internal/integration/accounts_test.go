@@ -366,3 +366,67 @@ func TestContactAndRecovery(t *testing.T) {
 		t.Fatal("logout did not end all sessions")
 	}
 }
+
+func TestStaffProfileLifecycle(t *testing.T) {
+	s, raw, dev := fixture(t)
+	ctx, key := t.Context(), accounts.Digest(raw)
+	staff, _ := invite(t, s, key, "staff", "user")
+	if dev.RealName != "测试人员" || staff.RealName != "职员" {
+		t.Fatal("staff name missing")
+	}
+	var count int
+	check(t, s.DB.QueryRow(ctx, "SELECT count(*) FROM invitations WHERE real_name IS NOT NULL").Scan(&count))
+	if count != 0 {
+		t.Fatal("invitation retained name")
+	}
+	_, err := s.Admin.Apply(ctx, key, admin.Action{Target: staff.Sub, Action: "delete"})
+	check(t, err)
+	check(t, s.DB.QueryRow(ctx, "SELECT count(*) FROM staff_profiles WHERE account_id=$1", staff.Sub).Scan(&count))
+	if count != 0 {
+		t.Fatal("staff profile survived deletion")
+	}
+}
+
+func TestStudentProfileBinding(t *testing.T) {
+	s, raw, dev := fixture(t)
+	ctx, key := t.Context(), accounts.Digest(raw)
+	e := roster.Entry{StudentID: "00001234", RealName: "同学", Label: "初一", RosterStatus: "current"}
+	check(t, s.Roster.Edit(ctx, key, e, 0))
+	for _, stmt := range []string{"DELETE FROM student_profiles", "UPDATE student_profiles SET student_id='00000001'"} {
+		if _, err := s.DB.Exec(ctx, stmt); err == nil {
+			t.Fatal("runtime can remove or renumber a student")
+		}
+	}
+	requests := make([]auth.Registration, 2)
+	for i := range requests {
+		var token string
+		s.Send = func(to, body string) error { _, token, _ = strings.Cut(body, "?token="); return nil }
+		check(t, s.Admin.InviteDev(ctx, "ops", admin.Invite{Identity: "student", Email: accounts.Random() + "@example.org"}))
+		requests[i] = auth.Registration{Invitation: token, Nickname: accounts.Random()[:12], Password: accounts.Random(), Accepted: true, StudentID: e.StudentID, RealName: e.RealName}
+	}
+	result := make(chan error, 2)
+	for _, in := range requests {
+		go func() { _, err := s.Auth.Register(ctx, in); result <- err }()
+	}
+	a, b := <-result, <-result
+	if !((a == nil && errors.Is(b, problem.MatchFailed)) || (b == nil && errors.Is(a, problem.MatchFailed))) {
+		t.Fatalf("expected exactly one binding: %v, %v", a, b)
+	}
+	rows, err := s.Roster.List(ctx, dev, roster.Filter{})
+	check(t, err)
+	if len(rows) != 1 || rows[0].Sub == "" {
+		t.Fatal("missing binding")
+	}
+	var count int
+	check(t, s.DB.QueryRow(ctx, "SELECT count(*) FROM accounts WHERE identity='student'").Scan(&count))
+	if count != 1 {
+		t.Fatal("failed binding left a student account")
+	}
+	_, err = s.Admin.Apply(ctx, key, admin.Action{Target: rows[0].Sub, Action: "delete"})
+	check(t, err)
+	rows, err = s.Roster.List(ctx, dev, roster.Filter{})
+	check(t, err)
+	if len(rows) != 1 || rows[0].Sub != "" || rows[0].RealName != e.RealName || rows[0].Grade != 7 {
+		t.Fatal("profile lost on account deletion")
+	}
+}

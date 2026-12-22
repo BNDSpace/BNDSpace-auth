@@ -17,12 +17,13 @@ type AccountView struct {
 
 type Versions struct{ Privacy, Terms string }
 
-const accountView = `SELECT a.sub::text, a.identity, a.privilege, a.status, coalesce(a.username,''), coalesce(a.nickname,''),
+const accountView = `SELECT a.sub::text, a.identity, a.privilege, a.status, coalesce(s.real_name,f.real_name,''), coalesce(a.nickname,''),
     coalesce(a.email,''), coalesce(s.student_id,''), coalesce(s.division,''), coalesce(s.roster_status,''), coalesce(s.grade,0),
     a.email_verified_at IS NOT NULL,
     (SELECT count(*)=3 FROM agreements WHERE account_id=a.sub AND
         (document,version) IN (('age14','1'),('privacy',$1::text),('terms',$2::text)))
-FROM accounts a LEFT JOIN student_profiles s ON a.sub=s.account_id
+FROM accounts a LEFT JOIN student_profiles s ON a.identity='student' AND a.sub=s.account_id
+LEFT JOIN staff_profiles f ON a.identity='staff' AND a.sub=f.account_id
 `
 
 func (q *Queries) oneAccount(ctx context.Context, where string, args ...any) (AccountView, error) {
@@ -51,7 +52,7 @@ func (q *Queries) AuthorizedAccount(ctx context.Context, v Versions, sub, client
 
 func (q *Queries) ListAccounts(ctx context.Context, v Versions, isDev bool, filter, after string) ([]AccountView, error) {
 	rows, err := q.db.Query(ctx, accountView+`WHERE ($3::boolean OR a.privilege='user') AND a.status<>'deleted'
-    AND ($4='' OR a.sub::text=$4 OR a.nickname ILIKE '%'||$4||'%' OR a.username=$4 OR lower(a.email)=lower($4) OR s.student_id=$4)
+    AND ($4='' OR a.sub::text=$4 OR a.nickname ILIKE '%'||$4||'%' OR s.real_name=$4 OR f.real_name=$4 OR lower(a.email)=lower($4) OR s.student_id=$4)
     AND a.sub::text>$5 ORDER BY a.sub LIMIT 100`, v.Privacy, v.Terms, isDev, filter, after)
 	if err != nil {
 		return nil, err

@@ -33,8 +33,7 @@ func (s *Service) checkRegistration(ctx context.Context, accepted bool, id, name
 		if err := registrationOpen(ctx, t); err != nil {
 			return err
 		}
-		_, err := roster.Match(ctx, t, id, name)
-		return err
+		return roster.Match(ctx, t, id, name)
 	})
 }
 
@@ -76,7 +75,7 @@ func (s *Service) Register(ctx context.Context, in Registration) (string, error)
 				}
 			}
 			if identity == "staff" {
-				in.RealName = invite.Username
+				in.RealName = invite.RealName
 			}
 			if err = t.Q.ConsumeInvitation(ctx, token); err != nil {
 				return err
@@ -84,16 +83,8 @@ func (s *Service) Register(ctx context.Context, in Registration) (string, error)
 		} else if err := registrationOpen(ctx, t); err != nil {
 			return err
 		}
-		var e roster.Entry
-		if identity == "student" {
-			var err error
-			e, err = roster.Match(ctx, t, in.StudentID, in.RealName)
-			if err != nil {
-				return err
-			}
-		}
 		var err error
-		sub, err = create(ctx, t, in, identity, role, hash, e)
+		sub, err = create(ctx, t, in, identity, role, hash)
 		if err != nil {
 			return err
 		}
@@ -106,18 +97,21 @@ func (s *Service) Register(ctx context.Context, in Registration) (string, error)
 		}
 		return t.Audit(sub, "register", "student_id")
 	})
-	return sub, err
+	if err != nil {
+		return "", err
+	}
+	return sub, nil
 }
 
-func create(ctx context.Context, t *accounts.Change, in Registration, identity, role, hash string, e roster.Entry) (string, error) {
-	id, err := t.Q.CreateAccount(ctx, store.CreateAccountParams{Identity: identity, Privilege: role, Username: in.RealName, Nickname: in.Nickname, Email: in.Email, PasswordHash: hash})
+func create(ctx context.Context, t *accounts.Change, in Registration, identity, role, hash string) (string, error) {
+	id, err := t.Q.CreateAccount(ctx, store.CreateAccountParams{Identity: identity, Privilege: role, Nickname: in.Nickname, Email: in.Email, PasswordHash: hash})
 	if err != nil {
 		return "", err
 	}
 	if identity == "student" {
-		return id, roster.Bind(ctx, t, id, e)
+		return id, roster.Bind(ctx, t, id, in.StudentID, in.RealName)
 	}
-	return id, t.Q.CreateStaffProfile(ctx, id)
+	return id, t.Q.CreateStaffProfile(ctx, store.CreateStaffProfileParams{Sub: id, RealName: in.RealName})
 }
 
 func (s *Service) Bootstrap(ctx context.Context, op string, in Registration) error {
@@ -137,7 +131,7 @@ func (s *Service) Bootstrap(ctx context.Context, op string, in Registration) err
 			return problem.Denied
 		}
 		t.Actor = "ops:" + op
-		id, err := create(ctx, t, in, "staff", "dev", hash, roster.Entry{})
+		id, err := create(ctx, t, in, "staff", "dev", hash)
 		if err != nil {
 			return err
 		}

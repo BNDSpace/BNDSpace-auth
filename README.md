@@ -18,7 +18,7 @@ HTTP 和运维 CLI 共用一个 Go 程序。[启动入口](cmd/bndspace-auth/mai
 | 数据访问 | [store](internal/store/) 管理 PostgreSQL 事务、查询和迁移 |
 | 错误与语言 | [problem](internal/problem/) 将错误归类为可展示的消息键，[i18n](internal/i18n/) 选择语言并翻译 |
 
-例如，管理员修改学生姓名时，[页面](internal/web/roster.go) 解析表单，[名册模块](internal/roster/roster.go) 核对修订号、同步已绑定账号并写入审计。后台写入经过 [accounts.Change](internal/accounts/change.go)，在持有事务锁后重新读取会话。事务内的查询使用 `t.Q`，任一步失败都会回滚。需要撤销授权时在同一事务内记录任务，提交后再通知 Hydra。
+例如，管理员修改学生姓名时，[页面](internal/web/roster.go) 解析表单，[名册模块](internal/roster/roster.go) 核对修订号、更新学生档案并记录名册和关联账号的审计事件。后台写入经过 [accounts.Change](internal/accounts/change.go)，在持有事务锁后重新读取会话。事务内的查询使用 `t.Q`，任一步失败都会回滚。需要撤销授权时在同一事务内记录任务，提交后再通知 Hydra。
 
 数据库由 pgx 连接，常规查询写在 [按业务划分的 SQL 文件](internal/store/sql/) 中。sqlc 为每条命名查询生成带参数类型的 Go 方法。例如 [名册查询](internal/store/sql/roster.sql) 生成 `ListRoster`，业务模块传入筛选条件即可。会话、账号列表和 UserInfo 共用的账号字段与协议检查集中在 [directory.go](internal/store/directory.go)，避免维护多份相同的联表查询。
 
@@ -64,6 +64,8 @@ make LOCAL_DEPS=1 test
 - 服务器 CLI 通过 `make grant-dev`、`make revoke-dev`、`make invite-dev` 交接权限。撤销会降为普通用户。运维邀请可以指定学生或 staff，学生需完成在册匹配。CLI 审计同时记录运行进程的 UID 和输入的运维标识。先激活接任者再交接，待接受邀请不计入可用 dev。
 
 ## 名册
+
+`student_profiles` 兼作全校名册，每个永久学号一行。未绑定的 `account_id` 为空，绑定时必须在册并匹配姓名。解除误绑和删除账号均保留学籍，释放账号关联。重新注册会获得新的 `sub`。教职工接受邀请时创建 `staff_profiles`，删除账号时同时删除该档案。账号中心、后台搜索和 UserInfo 从对应档案读取 `real_name`。
 
 支持单工作表 `.xls`、`.xlsx` 和 UTF-8 CSV。首行是列名，支持 `学号/姓名/年级` 或 `student_id/name/grade_label`。学号按 8 位文本输入。文件上限 10 MiB，数据行最多 50,000 行。示例数据仅供空白开发库使用。
 

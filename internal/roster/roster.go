@@ -3,7 +3,6 @@ package roster
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"sync"
 
@@ -44,22 +43,21 @@ func rows(ctx context.Context, q *store.Queries, params store.ListRosterParams) 
 	return out, nil
 }
 
-func Match(ctx context.Context, t *accounts.Change, id, name string) (Entry, error) {
-	r, err := t.Q.MatchStudent(ctx, store.MatchStudentParams{StudentID: id, RealName: name})
-	if errors.Is(err, store.ErrNotFound) {
-		return Entry{}, problem.MatchFailed
+func Match(ctx context.Context, t *accounts.Change, id, name string) error {
+	ok, err := t.Q.MatchStudent(ctx, store.MatchStudentParams{StudentID: id, RealName: name})
+	if err == nil && !ok {
+		return problem.MatchFailed
 	}
-	if err != nil {
-		return Entry{}, err
-	}
-	return Entry{StudentID: r.StudentID, RealName: r.RealName, Label: r.GradeLabel, Grade: int(r.Grade), Division: r.Division, RosterStatus: r.RosterStatus}, nil
+	return err
 }
 
-func Bind(ctx context.Context, t *accounts.Change, sub string, e Entry) error {
-	if err := t.Q.SetAccountName(ctx, store.SetAccountNameParams{Sub: sub, Username: e.RealName}); err != nil {
-		return err
+// Bind repeats the enrollment check in the write, including for invitations.
+func Bind(ctx context.Context, t *accounts.Change, sub, id, name string) error {
+	n, err := t.Q.BindStudent(ctx, store.BindStudentParams{Sub: sub, StudentID: id, RealName: name})
+	if err == nil && n != 1 {
+		return problem.MatchFailed
 	}
-	return t.Q.BindStudent(ctx, store.BindStudentParams{Sub: sub, StudentID: e.StudentID, Grade: int16(e.Grade), Division: e.Division, GradeLabel: e.Label, RosterStatus: e.RosterStatus})
+	return err
 }
 
 func (s *Service) Rebind(ctx context.Context, key, id, name string) error {
@@ -68,14 +66,10 @@ func (s *Service) Rebind(ctx context.Context, key, id, name string) error {
 		if a.Identity != "student" || a.StudentID != "" || !a.Agreed {
 			return problem.Denied
 		}
-		entry, err := Match(ctx, t, id, name)
-		if err != nil {
+		if err := Bind(ctx, t, a.Sub, id, name); err != nil {
 			return err
 		}
-		if err = Bind(ctx, t, a.Sub, entry); err != nil {
-			return err
-		}
-		return t.Audit(a.Sub, "bind", "student_id", "username", "grade")
+		return t.Audit(a.Sub, "bind", "student_id", "real_name", "grade")
 	})
 }
 
@@ -154,7 +148,7 @@ func saveRow(ctx context.Context, t *accounts.Change, old Row, e Entry, batch in
 	}
 	fields := []string{}
 	if old.RealName != e.RealName {
-		fields = append(fields, "name")
+		fields = append(fields, "real_name")
 	}
 	if old.Label != e.Label {
 		fields = append(fields, "grade_label", fmt.Sprintf("grade:%d->%d", old.Grade, e.Grade))
@@ -166,9 +160,6 @@ func saveRow(ctx context.Context, t *accounts.Change, old Row, e Entry, batch in
 		fields = append(fields, "roster_status:"+e.RosterStatus)
 	}
 	if old.Sub != "" && e != old.Entry {
-		if err = Bind(ctx, t, old.Sub, e); err != nil {
-			return err
-		}
 		if err = t.Audit(old.Sub, "roster.sync", fields...); err != nil {
 			return err
 		}

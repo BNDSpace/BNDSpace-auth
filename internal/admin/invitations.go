@@ -54,7 +54,7 @@ func (s *Service) invite(ctx context.Context, key, op string, in Invite) error {
 		} else if in.Privilege != "user" && !t.User.Developer() {
 			return problem.Denied
 		}
-		id, err := t.Q.CreateInvitation(ctx, store.CreateInvitationParams{Digest: accounts.Digest(token), Email: in.Email, Identity: in.Identity, Privilege: in.Privilege, Username: in.RealName, Inviter: t.User.Sub})
+		id, err := t.Q.CreateInvitation(ctx, store.CreateInvitationParams{Digest: accounts.Digest(token), Email: in.Email, Identity: in.Identity, Privilege: in.Privilege, RealName: in.RealName, Inviter: t.User.Sub})
 		if err != nil {
 			return err
 		}

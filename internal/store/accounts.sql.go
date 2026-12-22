@@ -28,54 +28,15 @@ func (q *Queries) AcceptAgreements(ctx context.Context, arg AcceptAgreementsPara
 	return err
 }
 
-const bindStudent = `-- name: BindStudent :exec
-INSERT INTO student_profiles(account_id, student_id, grade, division, grade_label, roster_status)
-VALUES ($1::text::uuid, $2::text, $3::smallint, $4::text, $5::text, $6::text)
-ON CONFLICT(account_id) DO UPDATE SET
-    student_id = excluded.student_id, grade = excluded.grade, division = excluded.division,
-    grade_label = excluded.grade_label, roster_status = excluded.roster_status, updated_at = now()
-`
-
-type BindStudentParams struct {
-	Sub          string
-	StudentID    string
-	Grade        int16
-	Division     string
-	GradeLabel   string
-	RosterStatus string
-}
-
-func (q *Queries) BindStudent(ctx context.Context, arg BindStudentParams) error {
-	_, err := q.db.Exec(ctx, bindStudent,
-		arg.Sub,
-		arg.StudentID,
-		arg.Grade,
-		arg.Division,
-		arg.GradeLabel,
-		arg.RosterStatus,
-	)
-	return err
-}
-
-const clearAccountName = `-- name: ClearAccountName :exec
-UPDATE accounts SET username = NULL WHERE sub = $1::text::uuid
-`
-
-func (q *Queries) ClearAccountName(ctx context.Context, sub string) error {
-	_, err := q.db.Exec(ctx, clearAccountName, sub)
-	return err
-}
-
 const createAccount = `-- name: CreateAccount :one
-INSERT INTO accounts(identity, privilege, username, nickname, email, email_verified_at, password_hash)
-VALUES ($1, $2, $3::text, $4::text, $5::text, now(), $6::text)
+INSERT INTO accounts(identity, privilege, nickname, email, email_verified_at, password_hash)
+VALUES ($1, $2, $3::text, $4::text, now(), $5::text)
 RETURNING sub::text
 `
 
 type CreateAccountParams struct {
 	Identity     string
 	Privilege    string
-	Username     string
 	Nickname     string
 	Email        string
 	PasswordHash string
@@ -85,7 +46,6 @@ func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (s
 	row := q.db.QueryRow(ctx, createAccount,
 		arg.Identity,
 		arg.Privilege,
-		arg.Username,
 		arg.Nickname,
 		arg.Email,
 		arg.PasswordHash,
@@ -96,22 +56,36 @@ func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (s
 }
 
 const createStaffProfile = `-- name: CreateStaffProfile :exec
-INSERT INTO staff_profiles(account_id) VALUES ($1::text::uuid)
+INSERT INTO staff_profiles(account_id, real_name) VALUES ($1::text::uuid, $2)
 `
 
-func (q *Queries) CreateStaffProfile(ctx context.Context, sub string) error {
-	_, err := q.db.Exec(ctx, createStaffProfile, sub)
+type CreateStaffProfileParams struct {
+	Sub      string
+	RealName string
+}
+
+func (q *Queries) CreateStaffProfile(ctx context.Context, arg CreateStaffProfileParams) error {
+	_, err := q.db.Exec(ctx, createStaffProfile, arg.Sub, arg.RealName)
 	return err
 }
 
 const deleteAccount = `-- name: DeleteAccount :exec
-UPDATE accounts SET status = 'deleted', deleted_at = now(), username = NULL, nickname = NULL,
+UPDATE accounts SET status = 'deleted', deleted_at = now(), nickname = NULL,
     email = NULL, email_verified_at = NULL, password_hash = NULL
 WHERE sub = $1::text::uuid
 `
 
 func (q *Queries) DeleteAccount(ctx context.Context, sub string) error {
 	_, err := q.db.Exec(ctx, deleteAccount, sub)
+	return err
+}
+
+const deleteStaffProfile = `-- name: DeleteStaffProfile :exec
+DELETE FROM staff_profiles WHERE account_id = $1::text::uuid
+`
+
+func (q *Queries) DeleteStaffProfile(ctx context.Context, sub string) error {
+	_, err := q.db.Exec(ctx, deleteStaffProfile, sub)
 	return err
 }
 
@@ -124,20 +98,6 @@ func (q *Queries) EmptyDirectory(ctx context.Context) (bool, error) {
 	var not_exists bool
 	err := row.Scan(&not_exists)
 	return not_exists, err
-}
-
-const setAccountName = `-- name: SetAccountName :exec
-UPDATE accounts SET username = $1::text WHERE sub = $2::text::uuid
-`
-
-type SetAccountNameParams struct {
-	Username string
-	Sub      string
-}
-
-func (q *Queries) SetAccountName(ctx context.Context, arg SetAccountNameParams) error {
-	_, err := q.db.Exec(ctx, setAccountName, arg.Username, arg.Sub)
-	return err
 }
 
 const setEmail = `-- name: SetEmail :exec
@@ -211,17 +171,11 @@ func (q *Queries) SetStatus(ctx context.Context, arg SetStatusParams) error {
 }
 
 const unbindStudent = `-- name: UnbindStudent :exec
-UPDATE student_profiles SET student_id = NULL, grade = NULL, division = NULL, grade_label = NULL,
-    roster_status = NULL, updated_at = now(), deleted_at = CASE WHEN $1::boolean THEN now() ELSE NULL END
-WHERE account_id = $2::text::uuid
+UPDATE student_profiles SET account_id = NULL, updated_at = now()
+WHERE account_id = $1::text::uuid
 `
 
-type UnbindStudentParams struct {
-	Deleting bool
-	Sub      string
-}
-
-func (q *Queries) UnbindStudent(ctx context.Context, arg UnbindStudentParams) error {
-	_, err := q.db.Exec(ctx, unbindStudent, arg.Deleting, arg.Sub)
+func (q *Queries) UnbindStudent(ctx context.Context, sub string) error {
+	_, err := q.db.Exec(ctx, unbindStudent, sub)
 	return err
 }

@@ -11,7 +11,7 @@ import (
 )
 
 const cancelInvitation = `-- name: CancelInvitation :execrows
-UPDATE invitations SET cancelled_at = now(), email = NULL, username = NULL
+UPDATE invitations SET cancelled_at = now(), email = NULL, real_name = NULL
 WHERE id = $1::text::uuid AND used_at IS NULL AND cancelled_at IS NULL
     AND (privilege = 'user' OR $2::boolean)
 `
@@ -30,7 +30,7 @@ func (q *Queries) CancelInvitation(ctx context.Context, arg CancelInvitationPara
 }
 
 const cleanInvitations = `-- name: CleanInvitations :exec
-UPDATE invitations SET username = NULL, email = NULL WHERE expires_at < now() AND email IS NOT NULL
+UPDATE invitations SET real_name = NULL, email = NULL WHERE expires_at < now() AND email IS NOT NULL
 `
 
 func (q *Queries) CleanInvitations(ctx context.Context) error {
@@ -39,7 +39,7 @@ func (q *Queries) CleanInvitations(ctx context.Context) error {
 }
 
 const consumeInvitation = `-- name: ConsumeInvitation :exec
-UPDATE invitations SET used_at = now(), email = NULL, username = NULL WHERE digest = $1
+UPDATE invitations SET used_at = now(), email = NULL, real_name = NULL WHERE digest = $1
 `
 
 func (q *Queries) ConsumeInvitation(ctx context.Context, digest string) error {
@@ -48,7 +48,7 @@ func (q *Queries) ConsumeInvitation(ctx context.Context, digest string) error {
 }
 
 const createInvitation = `-- name: CreateInvitation :one
-INSERT INTO invitations(digest, email, identity, privilege, username, inviter)
+INSERT INTO invitations(digest, email, identity, privilege, real_name, inviter)
 VALUES ($1, $2::text, $3, $4, nullif($5::text, ''), nullif($6::text, '')::uuid)
 RETURNING id::text
 `
@@ -58,7 +58,7 @@ type CreateInvitationParams struct {
 	Email     string
 	Identity  string
 	Privilege string
-	Username  string
+	RealName  string
 	Inviter   string
 }
 
@@ -68,7 +68,7 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 		arg.Email,
 		arg.Identity,
 		arg.Privilege,
-		arg.Username,
+		arg.RealName,
 		arg.Inviter,
 	)
 	var id string
@@ -77,7 +77,7 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 }
 
 const invitationForUpdate = `-- name: InvitationForUpdate :one
-SELECT coalesce(email,'')::text AS email, identity, privilege, coalesce(username,'')::text AS username,
+SELECT coalesce(email,'')::text AS email, identity, privilege, coalesce(real_name,'')::text AS real_name,
        coalesce(inviter::text,'')::text AS inviter
 FROM invitations
 WHERE digest = $1 AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > now()
@@ -88,7 +88,7 @@ type InvitationForUpdateRow struct {
 	Email     string
 	Identity  string
 	Privilege string
-	Username  string
+	RealName  string
 	Inviter   string
 }
 
@@ -99,7 +99,7 @@ func (q *Queries) InvitationForUpdate(ctx context.Context, digest string) (Invit
 		&i.Email,
 		&i.Identity,
 		&i.Privilege,
-		&i.Username,
+		&i.RealName,
 		&i.Inviter,
 	)
 	return i, err

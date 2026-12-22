@@ -137,11 +137,13 @@ func waitForHydra(t *testing.T, s *testApp) {
 }
 
 func TestOIDC(t *testing.T) {
-	s, raw, dev := fixture(t)
+	s, raw, owner := fixture(t)
 	waitForHydra(t, s)
-	key := accounts.Digest(raw)
 	ctx := t.Context()
-	c := oauth.Client{ID: "test_" + accounts.Random()[:12], Name: "测试客户端", Public: true, Redirects: []string{"https://app.example.org/cb"}, Scopes: []string{"openid", "profile", "offline_access"}, Enabled: true, Trusted: true}
+	student := roster.Entry{StudentID: "00123456", RealName: "小北", Label: "初二", RosterStatus: "current"}
+	check(t, s.Roster.Edit(ctx, accounts.Digest(raw), student, 0))
+	dev, key := invite(t, s, "", "student", "dev")
+	c := oauth.Client{ID: "test_" + accounts.Random()[:12], Name: "测试客户端", Public: true, Redirects: []string{"https://app.example.org/cb"}, Scopes: []string{"openid", "profile", "real_name", "offline_access"}, Enabled: true, Trusted: true}
 	_, err := s.OAuth.SaveClient(ctx, key, c, false)
 	check(t, err)
 	t.Cleanup(func() { s.config.Hydra.DeleteClient(context.Background(), c.ID) })
@@ -224,7 +226,7 @@ func TestOIDC(t *testing.T) {
 	}
 	info, err := s.OAuth.UserInfo(ctx, first.Access)
 	check(t, err)
-	if len(info) != 3 || info["sub"] != dev.Sub || info["nickname"] != dev.Nickname {
+	if len(info) != 4 || info["name"] != student.RealName || info["sub"] != dev.Sub || info["nickname"] != dev.Nickname {
 		t.Fatal("unexpected claims")
 	}
 	var links int
@@ -234,9 +236,18 @@ func TestOIDC(t *testing.T) {
 	}
 	_, err = s.DB.Exec(ctx, "UPDATE accounts SET nickname='renamed' WHERE sub=$1", dev.Sub)
 	check(t, err)
+	student.RealName = "新姓名"
+	check(t, s.Roster.Edit(ctx, accounts.Digest(raw), student, 1))
+	current, err := s.Accounts.Session(ctx, key)
+	check(t, err)
+	found, err := s.Accounts.List(ctx, owner, student.RealName, "")
+	check(t, err)
+	if current.RealName != student.RealName || len(found) != 1 || found[0].Sub != dev.Sub {
+		t.Fatal("stale profile in session or directory")
+	}
 	info, err = s.OAuth.UserInfo(ctx, first.Access)
 	check(t, err)
-	if info["nickname"] != "renamed" {
+	if info["nickname"] != "renamed" || info["name"] != student.RealName {
 		t.Fatal("stale profile")
 	}
 	rt, err := s.config.Hydra.Inspect(ctx, first.Refresh)

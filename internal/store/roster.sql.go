@@ -10,7 +10,7 @@ import (
 )
 
 const advanceSnapshot = `-- name: AdvanceSnapshot :exec
-UPDATE roster_entries SET import_id = $1::bigint WHERE NOT manual AND import_id IS DISTINCT FROM $1
+UPDATE student_profiles SET import_id = $1::bigint WHERE NOT manual AND import_id IS DISTINCT FROM $1
 `
 
 func (q *Queries) AdvanceSnapshot(ctx context.Context, batch int64) error {
@@ -18,17 +18,38 @@ func (q *Queries) AdvanceSnapshot(ctx context.Context, batch int64) error {
 	return err
 }
 
+const bindStudent = `-- name: BindStudent :execrows
+UPDATE student_profiles SET account_id = $1::text::uuid, updated_at = now()
+WHERE student_id = $2 AND real_name = $3
+  AND roster_status = 'current' AND account_id IS NULL
+  AND EXISTS (SELECT FROM accounts a WHERE a.sub = $1::text::uuid AND a.identity='student' AND a.status='normal')
+`
+
+type BindStudentParams struct {
+	Sub       string
+	StudentID string
+	RealName  string
+}
+
+func (q *Queries) BindStudent(ctx context.Context, arg BindStudentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindStudent, arg.Sub, arg.StudentID, arg.RealName)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listRoster = `-- name: ListRoster :many
-SELECT r.student_id, r.name AS real_name, r.grade_label, r.grade, r.division, r.roster_status, r.id::text AS id,
-       coalesce(s.account_id::text,'')::text AS sub, coalesce(a.privilege,'')::text AS privilege,
+SELECT r.student_id, r.real_name, r.grade_label, r.grade, r.division, r.roster_status, r.id::text AS id,
+       coalesce(r.account_id::text,'')::text AS sub, coalesce(a.privilege,'')::text AS privilege,
        r.revision, coalesce(r.import_id,0)::bigint AS import_id, r.manual
-FROM roster_entries r LEFT JOIN student_profiles s USING(student_id) LEFT JOIN accounts a ON a.sub = s.account_id
-WHERE ($1::text = '' OR r.student_id = $1 OR r.name ILIKE '%' || $1 || '%')
+FROM student_profiles r LEFT JOIN accounts a ON a.sub = r.account_id
+WHERE ($1::text = '' OR r.student_id = $1 OR r.real_name ILIKE '%' || $1 || '%')
   AND ($2::text = '' OR r.student_id = $2)
   AND ($3::text = '' OR r.grade::text = $3)
   AND ($4::text = '' OR r.division = $4)
   AND ($5::text = '' OR r.roster_status = $5)
-  AND ($6::text = '' OR (s.account_id IS NOT NULL) = ($6 = 'yes'))
+  AND ($6::text = '' OR (r.account_id IS NOT NULL) = ($6 = 'yes'))
   AND r.student_id > $7::text
 ORDER BY r.student_id LIMIT nullif($8::int, 0)
 `
@@ -102,9 +123,8 @@ func (q *Queries) ListRoster(ctx context.Context, arg ListRosterParams) ([]ListR
 }
 
 const matchStudent = `-- name: MatchStudent :one
-SELECT student_id, name AS real_name, grade_label, grade, division, roster_status
-FROM roster_entries r WHERE r.student_id = $1 AND name = $2 AND roster_status = 'current'
-    AND NOT EXISTS (SELECT FROM student_profiles s WHERE s.student_id = $1)
+SELECT EXISTS(SELECT FROM student_profiles WHERE student_id = $1
+    AND real_name = $2 AND roster_status = 'current' AND account_id IS NULL)
 `
 
 type MatchStudentParams struct {
@@ -112,27 +132,11 @@ type MatchStudentParams struct {
 	RealName  string
 }
 
-type MatchStudentRow struct {
-	StudentID    string
-	RealName     string
-	GradeLabel   string
-	Grade        int16
-	Division     string
-	RosterStatus string
-}
-
-func (q *Queries) MatchStudent(ctx context.Context, arg MatchStudentParams) (MatchStudentRow, error) {
+func (q *Queries) MatchStudent(ctx context.Context, arg MatchStudentParams) (bool, error) {
 	row := q.db.QueryRow(ctx, matchStudent, arg.StudentID, arg.RealName)
-	var i MatchStudentRow
-	err := row.Scan(
-		&i.StudentID,
-		&i.RealName,
-		&i.GradeLabel,
-		&i.Grade,
-		&i.Division,
-		&i.RosterStatus,
-	)
-	return i, err
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const recordDecision = `-- name: RecordDecision :exec
@@ -176,13 +180,13 @@ func (q *Queries) RecordImport(ctx context.Context, arg RecordImportParams) (int
 }
 
 const saveRosterEntry = `-- name: SaveRosterEntry :one
-INSERT INTO roster_entries(student_id, name, grade_label, grade, division, roster_status, manual, import_id)
+INSERT INTO student_profiles(student_id, real_name, grade_label, grade, division, roster_status, manual, import_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, nullif($8::bigint, 0))
 ON CONFLICT(student_id) DO UPDATE SET
-    name = excluded.name, grade_label = excluded.grade_label, grade = excluded.grade,
+    real_name = excluded.real_name, grade_label = excluded.grade_label, grade = excluded.grade,
     division = excluded.division, roster_status = excluded.roster_status, manual = excluded.manual,
-    import_id = coalesce(excluded.import_id, roster_entries.import_id),
-    revision = roster_entries.revision + 1, updated_at = now()
+    import_id = coalesce(excluded.import_id, student_profiles.import_id),
+    revision = student_profiles.revision + 1, updated_at = now()
 RETURNING id::text
 `
 

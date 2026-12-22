@@ -82,15 +82,19 @@ func apply(ctx context.Context, t *accounts.Change, input Action, link *string, 
 		if action == "unbind" && b.StudentID == "" {
 			return problem.Invalid
 		}
-		if err = t.Q.UnbindStudent(ctx, store.UnbindStudentParams{Sub: id, Deleting: action == "delete"}); err != nil {
+		if b.Identity == "staff" {
+			err = t.Q.DeleteStaffProfile(ctx, id)
+			fields = []string{"real_name"}
+		} else if b.StudentID != "" {
+			err = t.Q.UnbindStudent(ctx, id)
+			fields = []string{"real_name", "student_id", "grade", "division", "roster_status"}
+		}
+		if err != nil {
 			return err
 		}
-		fields = []string{"username", "student_id", "grade", "division", "roster_status"}
 		if action == "delete" {
 			err = t.Q.DeleteAccount(ctx, id)
 			fields = append(fields, "nickname", "email", "status")
-		} else {
-			err = t.Q.ClearAccountName(ctx, id)
 		}
 	case "reset":
 		if b.Status != "normal" {

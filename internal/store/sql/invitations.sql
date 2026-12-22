@@ -1,6 +1,6 @@
 -- name: CreateInvitation :one
-INSERT INTO invitations(digest, email, identity, privilege, username, inviter)
-VALUES (sqlc.arg(digest), sqlc.arg(email)::text, sqlc.arg(identity), sqlc.arg(privilege), nullif(sqlc.arg(username)::text, ''), nullif(sqlc.arg(inviter)::text, '')::uuid)
+INSERT INTO invitations(digest, email, identity, privilege, real_name, inviter)
+VALUES (sqlc.arg(digest), sqlc.arg(email)::text, sqlc.arg(identity), sqlc.arg(privilege), nullif(sqlc.arg(real_name)::text, ''), nullif(sqlc.arg(inviter)::text, '')::uuid)
 RETURNING id::text;
 
 -- name: PendingInvitations :many
@@ -11,7 +11,7 @@ WHERE cancelled_at IS NULL AND used_at IS NULL AND expires_at > now()
 ORDER BY expires_at;
 
 -- name: CancelInvitation :execrows
-UPDATE invitations SET cancelled_at = now(), email = NULL, username = NULL
+UPDATE invitations SET cancelled_at = now(), email = NULL, real_name = NULL
 WHERE id = sqlc.arg(id)::text::uuid AND used_at IS NULL AND cancelled_at IS NULL
     AND (privilege = 'user' OR sqlc.arg(is_dev)::boolean);
 
@@ -20,14 +20,14 @@ SELECT identity, privilege FROM invitations
 WHERE digest = $1 AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > now();
 
 -- name: InvitationForUpdate :one
-SELECT coalesce(email,'')::text AS email, identity, privilege, coalesce(username,'')::text AS username,
+SELECT coalesce(email,'')::text AS email, identity, privilege, coalesce(real_name,'')::text AS real_name,
        coalesce(inviter::text,'')::text AS inviter
 FROM invitations
 WHERE digest = $1 AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > now()
 FOR UPDATE;
 
 -- name: ConsumeInvitation :exec
-UPDATE invitations SET used_at = now(), email = NULL, username = NULL WHERE digest = $1;
+UPDATE invitations SET used_at = now(), email = NULL, real_name = NULL WHERE digest = $1;
 
 -- name: CleanInvitations :exec
-UPDATE invitations SET username = NULL, email = NULL WHERE expires_at < now() AND email IS NOT NULL;
+UPDATE invitations SET real_name = NULL, email = NULL WHERE expires_at < now() AND email IS NOT NULL;
