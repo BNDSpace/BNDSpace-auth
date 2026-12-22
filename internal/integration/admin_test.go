@@ -26,7 +26,7 @@ func TestAdminReadsAndInvitations(t *testing.T) {
 	member, _ := invite(t, s, key, "staff", "user")
 	list, err := s.Accounts.List(ctx, manager, "", "")
 	check(t, err)
-	if len(list) != 1 || list[0].Sub != member.Sub {
+	if len(list.Items) != 1 || list.Items[0].Sub != member.Sub {
 		t.Fatal("admin should only see user accounts")
 	}
 	if _, err = s.Accounts.List(ctx, member, "", ""); !errors.Is(err, problem.Denied) {
@@ -117,8 +117,8 @@ func TestRegistrationTransaction(t *testing.T) {
 	}
 	events, err := s.Admin.Audit(ctx, dev, "settings", 100)
 	check(t, err)
-	if len(events) != 1 || events[0].Actor != dev.Sub || events[0].Target != "registration" ||
-		len(events[0].Fields) != 1 || events[0].Fields[0] != "closed" {
+	if len(events.Items) != 1 || events.Items[0].Actor != dev.Sub || events.Items[0].Target != "registration" ||
+		len(events.Items[0].Fields) != 1 || events.Items[0].Fields[0] != "closed" {
 		t.Fatal("expected one committed settings event")
 	}
 	var hasReason bool
@@ -155,12 +155,12 @@ func TestAuditReferenceSearch(t *testing.T) {
 	for _, q := range []string{ref[1], dev.Sub} {
 		events, err := s.Admin.Audit(ctx, dev, q, 100)
 		check(t, err)
-		if len(events) != 2 || events[0].ActorRef != ref[1] || events[1].TargetRef != ref[1] {
+		if len(events.Items) != 2 || events.Items[0].ActorRef != ref[1] || events.Items[1].TargetRef != ref[1] {
 			t.Fatal("expected both actor and target matches")
 		}
-		older, err := s.Admin.Audit(ctx, dev, q, events[0].ID)
+		older, err := s.Admin.Audit(ctx, dev, q, events.Items[0].ID)
 		check(t, err)
-		if len(older) != 1 || older[0].Action != "bootstrap" {
+		if len(older.Items) != 1 || older.Items[0].Action != "bootstrap" {
 			t.Fatal("reference filter lost the pagination cursor")
 		}
 	}

@@ -48,7 +48,7 @@
       {{end}}
     </section>
   {{else}}<p>{{tr "accounts.empty"}}</p>{{end}}
-  {{if .After}}<a class="next" href="?q={{.Q}}&after={{.After}}">{{tr "next"}}</a>{{end}}
+  {{template "next" .}}
 
 {{else if eq .Page "invites"}}
   <section>
@@ -113,7 +113,7 @@
       </tbody>
     </table>
   </div>
-  {{if .Before}}<a class="next" href="?q={{.Q}}&before={{.Before}}">{{tr "next"}}</a>{{end}}
+  {{template "next" .}}
 
 {{else if eq .Page "clients"}}
   <nav class="client-list" aria-label='{{tr "clients"}}'>
@@ -172,3 +172,5 @@
   </form>
 {{end}}
 {{end}}
+
+{{define "next"}}{{if .Next}}<a class="next" href="{{.Next}}">{{tr "next"}}</a>{{end}}{{end}}

@@ -106,7 +106,7 @@ func TestRosterAndRoles(t *testing.T) {
 	check(t, s.Roster.Import(ctx, adminKey, p.ID, choices))
 	rows, err := s.Roster.List(ctx, owner, roster.Filter{})
 	check(t, err)
-	if len(rows) != 4 || rows[1].RosterStatus != "alumni" || rows[1].RealName != "同学乙" || rows[1].Grade != 10 || !rows[2].Manual || rows[2].RosterStatus != "current" {
+	if len(rows.Items) != 4 || rows.Items[1].RosterStatus != "alumni" || rows.Items[1].RealName != "同学乙" || rows.Items[1].Grade != 10 || !rows.Items[2].Manual || rows.Items[2].RosterStatus != "current" {
 		t.Fatal("lost roster data")
 	}
 	a, err := s.Accounts.Session(ctx, dk)
@@ -416,7 +416,7 @@ func TestStudentProfileBinding(t *testing.T) {
 	}
 	rows, err := s.Roster.List(ctx, dev, roster.Filter{})
 	check(t, err)
-	if len(rows) != 1 || rows[0].Sub == "" {
+	if len(rows.Items) != 1 || rows.Items[0].Sub == "" {
 		t.Fatal("missing binding")
 	}
 	var count int
@@ -424,11 +424,11 @@ func TestStudentProfileBinding(t *testing.T) {
 	if count != 1 {
 		t.Fatal("failed binding left a student account")
 	}
-	_, err = s.Admin.Apply(ctx, key, admin.Action{Target: rows[0].Sub, Action: "delete"})
+	_, err = s.Admin.Apply(ctx, key, admin.Action{Target: rows.Items[0].Sub, Action: "delete"})
 	check(t, err)
 	rows, err = s.Roster.List(ctx, dev, roster.Filter{})
 	check(t, err)
-	if len(rows) != 1 || rows[0].Sub != "" || rows[0].RealName != e.RealName || rows[0].Grade != 7 {
+	if len(rows.Items) != 1 || rows.Items[0].Sub != "" || rows.Items[0].RealName != e.RealName || rows.Items[0].Grade != 7 {
 		t.Fatal("profile lost on account deletion")
 	}
 }

@@ -13,7 +13,7 @@ WHERE (sqlc.arg(filter)::text='' OR actor=sqlc.arg(filter)
  OR target=sqlc.arg(filter) OR action=sqlc.arg(filter)
  OR (sqlc.arg(filter)::text LIKE '#%' AND sqlc.arg(filter) IN (audit_ref(actor), audit_ref(target))))
  AND id<sqlc.arg(before_id)
-ORDER BY id DESC LIMIT 100;
+ORDER BY id DESC LIMIT sqlc.arg(page_size)::int;
 
 -- name: WriteAudit :exec
 INSERT INTO audit_log(actor,target,action,fields,result) VALUES ($1,$2,$3,$4,$5);

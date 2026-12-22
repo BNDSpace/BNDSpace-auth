@@ -23,11 +23,15 @@ func New(directory *accounts.Directory, q *store.Queries) *Service {
 
 type Filter struct{ Search, Grade, Division, RosterStatus, Bound, After string }
 
-func (s *Service) List(ctx context.Context, viewer accounts.Account, f Filter) ([]Row, error) {
+func (s *Service) List(ctx context.Context, viewer accounts.Account, f Filter) (store.Page[Row], error) {
 	if !viewer.Manager() {
-		return nil, problem.Denied
+		return store.Page[Row]{}, problem.Denied
 	}
-	return rows(ctx, s.queries, store.ListRosterParams{Search: f.Search, Grade: f.Grade, Division: f.Division, RosterStatus: f.RosterStatus, Bound: f.Bound, Cursor: f.After, PageSize: 100})
+	result, err := rows(ctx, s.queries, store.ListRosterParams{Search: f.Search, Grade: f.Grade, Division: f.Division, RosterStatus: f.RosterStatus, Bound: f.Bound, Cursor: f.After, PageSize: store.PageSize + 1})
+	if err != nil {
+		return store.Page[Row]{}, err
+	}
+	return store.Paginate(result, func(r Row) string { return r.StudentID }), nil
 }
 
 func rows(ctx context.Context, q *store.Queries, params store.ListRosterParams) ([]Row, error) {

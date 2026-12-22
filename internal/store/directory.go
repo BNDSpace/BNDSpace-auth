@@ -53,7 +53,7 @@ func (q *Queries) AuthorizedAccount(ctx context.Context, v Versions, sub, client
 func (q *Queries) ListAccounts(ctx context.Context, v Versions, isDev bool, filter, after string) ([]AccountView, error) {
 	rows, err := q.db.Query(ctx, accountView+`WHERE ($3::boolean OR a.privilege='user') AND a.status<>'deleted'
     AND ($4='' OR a.sub::text=$4 OR a.nickname ILIKE '%'||$4||'%' OR s.real_name=$4 OR f.real_name=$4 OR lower(a.email)=lower($4) OR s.student_id=$4)
-    AND a.sub::text>$5 ORDER BY a.sub LIMIT 100`, v.Privacy, v.Terms, isDev, filter, after)
+    AND a.sub::text>$5 ORDER BY a.sub LIMIT $6`, v.Privacy, v.Terms, isDev, filter, after, PageSize+1)
 	if err != nil {
 		return nil, err
 	}

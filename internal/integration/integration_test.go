@@ -257,7 +257,7 @@ func TestOIDC(t *testing.T) {
 	check(t, err)
 	found, err := s.Accounts.List(ctx, owner, student.RealName, "")
 	check(t, err)
-	if current.RealName != student.RealName || len(found) != 1 || found[0].Sub != dev.Sub {
+	if current.RealName != student.RealName || len(found.Items) != 1 || found.Items[0].Sub != dev.Sub {
 		t.Fatal("stale profile in session or directory")
 	}
 	info, err = s.OAuth.UserInfo(ctx, first.Access)
@@ -428,7 +428,7 @@ func TestRosterForm(t *testing.T) {
 	}
 	before, err := s.Roster.List(t.Context(), dev, roster.Filter{})
 	check(t, err)
-	if len(before) != 0 {
+	if len(before.Items) != 0 {
 		t.Fatal("upload changed the roster before confirmation")
 	}
 	id := field(preview, "preview")
@@ -446,7 +446,7 @@ func TestRosterForm(t *testing.T) {
 	}
 	rows, err := s.Roster.List(t.Context(), dev, roster.Filter{})
 	check(t, err)
-	if len(rows) != 1 || rows[0].StudentID != "00123456" || rows[0].ImportID == 0 {
+	if len(rows.Items) != 1 || rows.Items[0].StudentID != "00123456" || rows.Items[0].ImportID == 0 {
 		t.Fatal("missing imported row")
 	}
 	add := url.Values{"csrf": {csrf}, "revision": {"0"}, "student_id": {"00123457"},

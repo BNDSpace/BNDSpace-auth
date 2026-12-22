@@ -27,6 +27,15 @@ func (w *web) adminRoutes(e *echo.Echo) {
 	e.POST("/admin/clients", w.clientsPage, developerOnly, managerOnly)
 }
 
+func nextLink(c *echo.Context, key, cursor string) string {
+	if cursor == "" {
+		return ""
+	}
+	params := c.Request().URL.Query()
+	params.Set(key, cursor)
+	return "?" + params.Encode()
+}
+
 func (w *web) accountsPage(c *echo.Context) error {
 	ctx, f := c.Request().Context(), fields(c)
 	if c.Request().Method == "POST" {
@@ -40,14 +49,11 @@ func (w *web) accountsPage(c *echo.Context) error {
 		return redirect(c, c.Path())
 	}
 	filter := strings.TrimSpace(f("q"))
-	items, err := w.Accounts.List(ctx, current(c), filter, f("after"))
+	result, err := w.Accounts.List(ctx, current(c), filter, f("after"))
 	if err != nil {
 		return err
 	}
-	v := page{"Q": filter, "Path": c.Path(), "Items": items}
-	if len(items) == 100 {
-		v["After"] = items[99].Sub
-	}
+	v := page{"Path": c.Path(), "Q": filter, "Items": result.Items, "Next": nextLink(c, "after", result.Next)}
 	return w.render(c, 200, "accounts", v)
 }
 
@@ -79,14 +85,11 @@ func (w *web) auditPage(c *echo.Context) error {
 	if err != nil {
 		before = math.MaxInt64
 	}
-	items, err := w.Admin.Audit(c.Request().Context(), current(c), filter, before)
+	result, err := w.Admin.Audit(c.Request().Context(), current(c), filter, before)
 	if err != nil {
 		return err
 	}
-	v := page{"Path": c.Path(), "Items": items, "Q": filter}
-	if len(items) == 100 {
-		v["Before"] = items[99].ID
-	}
+	v := page{"Path": c.Path(), "Q": filter, "Items": result.Items, "Next": nextLink(c, "before", result.Next)}
 	return w.render(c, 200, "audit", v)
 }
 

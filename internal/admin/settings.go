@@ -2,17 +2,22 @@ package admin
 
 import (
 	"context"
+	"strconv"
 
 	"bndspace-auth/internal/accounts"
 	"bndspace-auth/internal/problem"
 	"bndspace-auth/internal/store"
 )
 
-func (s *Service) Audit(ctx context.Context, viewer accounts.Account, filter string, before int64) ([]store.GetAuditRow, error) {
+func (s *Service) Audit(ctx context.Context, viewer accounts.Account, filter string, before int64) (store.Page[store.GetAuditRow], error) {
 	if !viewer.Manager() {
-		return nil, problem.Denied
+		return store.Page[store.GetAuditRow]{}, problem.Denied
 	}
-	return s.db.GetAudit(ctx, store.GetAuditParams{Filter: filter, BeforeID: before})
+	result, err := s.db.GetAudit(ctx, store.GetAuditParams{Filter: filter, BeforeID: before, PageSize: store.PageSize + 1})
+	if err != nil {
+		return store.Page[store.GetAuditRow]{}, err
+	}
+	return store.Paginate(result, func(r store.GetAuditRow) string { return strconv.FormatInt(r.ID, 10) }), nil
 }
 
 func (s *Service) Registration(ctx context.Context, viewer accounts.Account) (string, error) {

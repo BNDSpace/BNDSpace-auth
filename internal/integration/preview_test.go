@@ -60,12 +60,12 @@ func TestRosterPreviewLifecycle(t *testing.T) {
 	}
 	events, err := s.Admin.Audit(ctx, dev, "roster.import", 100)
 	check(t, err)
-	if len(events) != 1 {
-		t.Fatalf("got %d import events", len(events))
+	if len(events.Items) != 1 {
+		t.Fatalf("got %d import events", len(events.Items))
 	}
 	rows, err := s.Roster.List(ctx, dev, roster.Filter{})
 	check(t, err)
-	if len(rows) != 1 || !rows[0].Manual || rows[0].Label != entry.Label {
+	if len(rows.Items) != 1 || !rows.Items[0].Manual || rows.Items[0].Label != entry.Label {
 		t.Fatal("keep decision changed the manual entry")
 	}
 }
@@ -89,7 +89,7 @@ func TestRosterPreviewSurvivesCommitRollback(t *testing.T) {
 	check(t, err)
 	rows, err := s.Roster.List(ctx, dev, roster.Filter{})
 	check(t, err)
-	if len(rows) != 0 {
+	if len(rows.Items) != 0 {
 		t.Fatal("rolled-back import changed the roster")
 	}
 	check(t, s.Roster.Import(ctx, key, p.ID, nil))
@@ -98,7 +98,7 @@ func TestRosterPreviewSurvivesCommitRollback(t *testing.T) {
 	}
 	events, err := s.Admin.Audit(ctx, dev, "roster.import", 100)
 	check(t, err)
-	if len(events) != 1 {
-		t.Fatalf("expected one committed import, got %d", len(events))
+	if len(events.Items) != 1 {
+		t.Fatalf("expected one committed import, got %d", len(events.Items))
 	}
 }

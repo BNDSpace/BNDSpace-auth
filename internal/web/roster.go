@@ -26,16 +26,11 @@ func (w *web) rosterPage(c *echo.Context) error {
 		return redirect(c, c.Path()+"?q="+e.StudentID)
 	}
 	filter := roster.Filter{Search: strings.TrimSpace(f("q")), Grade: f("grade"), Division: f("division"), RosterStatus: f("status"), Bound: f("bound"), After: f("after")}
-	items, err := w.Roster.List(ctx, current(c), filter)
+	result, err := w.Roster.List(ctx, current(c), filter)
 	if err != nil {
 		return err
 	}
-	values := c.QueryParams()
-	v := page{"Path": c.Path(), "Q": filter.Search, "Items": items, "Labels": roster.Grades, "Filter": values}
-	if len(items) == 100 {
-		values.Set("after", items[99].StudentID)
-		v["Next"] = "?" + values.Encode()
-	}
+	v := page{"Path": c.Path(), "Q": filter.Search, "Items": result.Items, "Labels": roster.Grades, "Filter": c.QueryParams(), "Next": nextLink(c, "after", result.Next)}
 	return w.render(c, 200, "roster", v)
 }
 

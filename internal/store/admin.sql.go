@@ -18,12 +18,13 @@ WHERE ($1::text='' OR actor=$1
  OR target=$1 OR action=$1
  OR ($1::text LIKE '#%' AND $1 IN (audit_ref(actor), audit_ref(target))))
  AND id<$2
-ORDER BY id DESC LIMIT 100
+ORDER BY id DESC LIMIT $3::int
 `
 
 type GetAuditParams struct {
 	Filter   string
 	BeforeID int64
+	PageSize int32
 }
 
 type GetAuditRow struct {
@@ -39,7 +40,7 @@ type GetAuditRow struct {
 }
 
 func (q *Queries) GetAudit(ctx context.Context, arg GetAuditParams) ([]GetAuditRow, error) {
-	rows, err := q.db.Query(ctx, getAudit, arg.Filter, arg.BeforeID)
+	rows, err := q.db.Query(ctx, getAudit, arg.Filter, arg.BeforeID, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}

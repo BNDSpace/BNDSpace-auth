@@ -185,7 +185,7 @@ func TestRotationAuditFollowsPublication(t *testing.T) {
 		events, err := s.Admin.Audit(ctx, dev, c.ID, 100)
 		check(t, err)
 		var got []string
-		for _, ev := range events {
+		for _, ev := range events.Items {
 			if ev.Action != "client.rotate" && ev.Action != "client.rotate.request" {
 				continue
 			}

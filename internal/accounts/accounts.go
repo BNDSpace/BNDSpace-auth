@@ -75,9 +75,13 @@ func Authorized(ctx context.Context, q *store.Queries, sub, client, ref string, 
 	return a, nil
 }
 
-func (d *Directory) List(ctx context.Context, viewer Account, filter, after string) ([]store.AccountView, error) {
+func (d *Directory) List(ctx context.Context, viewer Account, filter, after string) (store.Page[store.AccountView], error) {
 	if !viewer.Manager() {
-		return nil, problem.Denied
+		return store.Page[store.AccountView]{}, problem.Denied
 	}
-	return d.db.ListAccounts(ctx, versions(), viewer.Developer(), filter, after)
+	result, err := d.db.ListAccounts(ctx, versions(), viewer.Developer(), filter, after)
+	if err != nil {
+		return store.Page[store.AccountView]{}, err
+	}
+	return store.Paginate(result, func(r store.AccountView) string { return r.Sub }), nil
 }
