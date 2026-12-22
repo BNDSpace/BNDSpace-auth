@@ -22,7 +22,7 @@ func (w *web) rosterPage(c echo.Context) error {
 			return problem.Invalid
 		}
 		e := roster.Entry{StudentID: f("student_id"), Name: f("name"), Label: f("label"), Status: f("status")}
-		if err = w.Roster.Edit(ctx, sessionKey(c), e, rev, f("reason")); err != nil {
+		if err = w.Roster.Edit(ctx, sessionKey(c), e, rev); err != nil {
 			return err
 		}
 		return redirect(c, c.Path()+"?q="+e.StudentID)

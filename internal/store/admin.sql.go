@@ -10,7 +10,8 @@ import (
 )
 
 const getAudit = `-- name: GetAudit :many
-SELECT id, actor, target, action, reason, fields, result, created_at FROM audit_log WHERE ($1::text='' OR actor=$1
+SELECT id, actor, target, action, fields, result, created_at FROM audit_log
+WHERE ($1::text='' OR actor=$1
  OR target=$1 OR action=$1) AND id<$2
 ORDER BY id DESC LIMIT 100
 `
@@ -34,7 +35,6 @@ func (q *Queries) GetAudit(ctx context.Context, arg GetAuditParams) ([]AuditLog,
 			&i.Actor,
 			&i.Target,
 			&i.Action,
-			&i.Reason,
 			&i.Fields,
 			&i.Result,
 			&i.CreatedAt,
@@ -82,14 +82,13 @@ func (q *Queries) UsableDevs(ctx context.Context) (int64, error) {
 }
 
 const writeAudit = `-- name: WriteAudit :exec
-INSERT INTO audit_log(actor,target,action,reason,fields) VALUES ($1,$2,$3,$4,$5)
+INSERT INTO audit_log(actor,target,action,fields) VALUES ($1,$2,$3,$4)
 `
 
 type WriteAuditParams struct {
 	Actor  string
 	Target string
 	Action string
-	Reason string
 	Fields []string
 }
 
@@ -98,7 +97,6 @@ func (q *Queries) WriteAudit(ctx context.Context, arg WriteAuditParams) error {
 		arg.Actor,
 		arg.Target,
 		arg.Action,
-		arg.Reason,
 		arg.Fields,
 	)
 	return err

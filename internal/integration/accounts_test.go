@@ -25,7 +25,7 @@ func invite(t *testing.T, s *testApp, key, identity, role string) (accounts.Acco
 	ctx := t.Context()
 	var token string
 	s.Send = func(to, body string) error { _, token, _ = strings.Cut(body, "?token="); return nil }
-	in := admin.Invite{Email: accounts.Random() + "@example.org", Identity: identity, Role: role, Name: "职员", Reason: "测试"}
+	in := admin.Invite{Email: accounts.Random() + "@example.org", Identity: identity, Role: role, Name: "职员"}
 	if key == "" {
 		check(t, s.Admin.InviteDev(ctx, "operator", in))
 	} else {
@@ -58,7 +58,7 @@ func TestRosterAndRoles(t *testing.T) {
 	key := accounts.Digest(raw)
 	_, adminKey := invite(t, s, key, "staff", "admin")
 	student := roster.Entry{StudentID: "00123456", Name: "小北", Label: "初二", Status: "current"}
-	check(t, s.Roster.Edit(ctx, adminKey, student, 0, "录入"))
+	check(t, s.Roster.Edit(ctx, adminKey, student, 0))
 	snapshot := []byte("学号,姓名,年级\n00123456,小北,初二\n00123457,同学乙,高一")
 	p, err := s.Roster.Preview(ctx, adminKey, snapshot, ".csv")
 	check(t, err)
@@ -73,16 +73,16 @@ func TestRosterAndRoles(t *testing.T) {
 	check(t, err)
 	check(t, s.Roster.Import(ctx, adminKey, p, nil))
 	for _, action := range []string{"reset", "unbind", "ban", "delete", "role"} {
-		if _, err = s.Admin.Apply(ctx, adminKey, admin.Action{Target: dev.Sub, Action: action, Role: "user", Reason: "测试"}); !errors.Is(err, problem.Denied) {
+		if _, err = s.Admin.Apply(ctx, adminKey, admin.Action{Target: dev.Sub, Action: action, Role: "user"}); !errors.Is(err, problem.Denied) {
 			t.Fatalf("admin action %s: %v", action, err)
 		}
 	}
-	if _, err = s.Admin.Apply(ctx, key, admin.Action{Target: dev.Sub, Action: "role", Role: "admin", Reason: "测试"}); !errors.Is(err, problem.Denied) {
+	if _, err = s.Admin.Apply(ctx, key, admin.Action{Target: dev.Sub, Action: "role", Role: "admin"}); !errors.Is(err, problem.Denied) {
 		t.Fatal("student admin not rejected")
 	}
 	student.Label = "初三"
-	check(t, s.Roster.Edit(ctx, adminKey, student, 2, "升年级"))
-	check(t, s.Roster.Edit(ctx, adminKey, roster.Entry{StudentID: "00123458", Name: "同学丙", Label: "高一", Status: "current"}, 0, "新增"))
+	check(t, s.Roster.Edit(ctx, adminKey, student, 2))
+	check(t, s.Roster.Edit(ctx, adminKey, roster.Entry{StudentID: "00123458", Name: "同学丙", Label: "高一", Status: "current"}, 0))
 	upload := []byte("学号,姓名,年级\n00123459,同学丁,高一")
 	p, err = s.Roster.Preview(ctx, adminKey, upload, ".csv")
 	check(t, err)
@@ -112,15 +112,15 @@ func TestRosterAndRoles(t *testing.T) {
 	if !a.Manager() || a.Enrollment != "alumni" || a.Grade != 9 {
 		t.Fatal("alumni dev sync")
 	}
-	check(t, s.Admin.OperatorRole(ctx, "ops", owner.Sub, "交接", false))
-	if _, err = s.Admin.Apply(ctx, key, admin.Action{Target: a.Sub, Action: "unbind", Role: "", Reason: "核实"}); !errors.Is(err, problem.Denied) {
+	check(t, s.Admin.OperatorRole(ctx, "ops", owner.Sub, false))
+	if _, err = s.Admin.Apply(ctx, key, admin.Action{Target: a.Sub, Action: "unbind"}); !errors.Is(err, problem.Denied) {
 		t.Fatal("demoted operator still authorized")
 	}
-	if err = s.Admin.OperatorRole(ctx, "ops", a.Sub, "测试", false); !errors.Is(err, problem.LastDev) {
+	if err = s.Admin.OperatorRole(ctx, "ops", a.Sub, false); !errors.Is(err, problem.LastDev) {
 		t.Fatalf("last dev guard: %v", err)
 	}
-	check(t, s.Admin.OperatorRole(ctx, "ops", owner.Sub, "恢复", true))
-	_, err = s.Admin.Apply(ctx, key, admin.Action{Target: a.Sub, Action: "unbind", Role: "", Reason: "核实"})
+	check(t, s.Admin.OperatorRole(ctx, "ops", owner.Sub, true))
+	_, err = s.Admin.Apply(ctx, key, admin.Action{Target: a.Sub, Action: "unbind"})
 	check(t, err)
 	a, err = s.Accounts.Session(ctx, dk)
 	check(t, err)
@@ -135,8 +135,8 @@ func TestRosterAndRoles(t *testing.T) {
 	}
 	// Only one of two concurrent transitions may leave the last eligible dev.
 	result := make(chan error, 2)
-	go func() { result <- s.Admin.OperatorRole(ctx, "ops", owner.Sub, "交接", false) }()
-	go func() { result <- s.Admin.OperatorRole(ctx, "ops", a.Sub, "交接", false) }()
+	go func() { result <- s.Admin.OperatorRole(ctx, "ops", owner.Sub, false) }()
+	go func() { result <- s.Admin.OperatorRole(ctx, "ops", a.Sub, false) }()
 	e1, e2 := <-result, <-result
 	if !(e1 == nil && errors.Is(e2, problem.LastDev) || e2 == nil && errors.Is(e1, problem.LastDev)) {
 		t.Fatalf("concurrent role change %v %v", e1, e2)
@@ -153,7 +153,7 @@ func TestAccountLifecycle(t *testing.T) {
 	ctx := t.Context()
 	key := accounts.Digest(raw)
 	student := roster.Entry{StudentID: "00000009", Name: "示例学生", Label: "直升七年级", Status: "current"}
-	check(t, s.Roster.Edit(ctx, key, student, 0, "录入"))
+	check(t, s.Roster.Edit(ctx, key, student, 0))
 	var code string
 	s.Send = func(to, body string) error { code = regexp.MustCompile("[0-9]{6}").FindString(body); return nil }
 	reg := auth.Registration{Nick: "example_student", Email: accounts.Random() + "@example.org", Password: accounts.Random(), StudentID: student.StudentID, Name: student.Name, Accepted: true}
@@ -181,7 +181,7 @@ func TestAccountLifecycle(t *testing.T) {
 	if _, err := s.Accounts.Session(ctx, second); err == nil {
 		t.Fatal("old device still active")
 	}
-	link, err := s.Admin.Apply(ctx, key, admin.Action{Target: id, Action: "reset", Role: "", Reason: "核实"})
+	link, err := s.Admin.Apply(ctx, key, admin.Action{Target: id, Action: "reset"})
 	check(t, err)
 	_, err = s.Accounts.Session(ctx, first)
 	check(t, err)
@@ -192,14 +192,14 @@ func TestAccountLifecycle(t *testing.T) {
 	if err = s.Auth.Reset(ctx, link, "", "", newPass); err == nil {
 		t.Fatal("reused link")
 	}
-	_, err = s.Admin.Apply(ctx, key, admin.Action{Target: id, Action: "ban", Role: "", Reason: "暂停"})
+	_, err = s.Admin.Apply(ctx, key, admin.Action{Target: id, Action: "ban"})
 	check(t, err)
 	student.Name = "新姓名"
-	check(t, s.Roster.Edit(ctx, key, student, 1, "同步"))
+	check(t, s.Roster.Edit(ctx, key, student, 1))
 	if _, err = s.Auth.Login(ctx, reg.Nick, reg.Password); err == nil {
 		t.Fatal("roster unbanned user")
 	}
-	_, err = s.Admin.Apply(ctx, key, admin.Action{Target: id, Action: "delete", Role: "", Reason: "确认"})
+	_, err = s.Admin.Apply(ctx, key, admin.Action{Target: id, Action: "delete"})
 	check(t, err)
 	reg.Name = student.Name
 	// Move only this fixture's cooldown forward to simulate registration after 60 seconds.
@@ -214,7 +214,7 @@ func TestAccountLifecycle(t *testing.T) {
 			t.Fatal("personal value in audit")
 		}
 	}
-	if _, err = s.DB.Exec(ctx, "UPDATE audit_log SET reason='edited'"); err == nil {
+	if _, err = s.DB.Exec(ctx, "UPDATE audit_log SET action='edited'"); err == nil {
 		t.Fatal("audit writable")
 	}
 }
@@ -242,7 +242,7 @@ func TestVerification(t *testing.T) {
 	s.Send = func(to, body string) error { code = regexp.MustCompile("[0-9]{6}").FindString(body); return nil }
 	email := accounts.Random() + "@example.org"
 	student := roster.Entry{StudentID: "00123457", Name: "小北", Label: "初二", Status: "current"}
-	check(t, s.Roster.Edit(ctx, accounts.Digest(raw), student, 0, "录入"))
+	check(t, s.Roster.Edit(ctx, accounts.Digest(raw), student, 0))
 	req := auth.CodeRequest{Purpose: "register", Email: email, Accepted: true, StudentID: student.StudentID, Name: student.Name}
 	check(t, s.Auth.SendCode(ctx, "", req))
 	if s.Auth.SendCode(ctx, "", req) == nil {
@@ -277,7 +277,7 @@ func TestVerification(t *testing.T) {
 func TestWebSignup(t *testing.T) {
 	s, raw, _ := fixture(t)
 	ctx := t.Context()
-	check(t, s.Roster.Edit(ctx, accounts.Digest(raw), roster.Entry{StudentID: "00000010", Name: "小北", Label: "高一", Status: "current"}, 0, "测试"))
+	check(t, s.Roster.Edit(ctx, accounts.Digest(raw), roster.Entry{StudentID: "00000010", Name: "小北", Label: "高一", Status: "current"}, 0))
 	h := web.New(s.App)
 	req := httptest.NewRequest("GET", "/register", nil)
 	rec := httptest.NewRecorder()

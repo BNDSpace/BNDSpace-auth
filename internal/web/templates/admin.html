@@ -107,7 +107,7 @@
             <td>{{date .CreatedAt}}</td>
             <td><code>{{auditRef .Actor}}</code> → <code>{{auditRef .Target}}</code></td>
             <td>{{.Action}} · {{enum .Result}}</td>
-            <td>{{join .Fields " · "}} {{.Reason}}</td>
+            <td>{{if .Fields}}{{join .Fields " · "}}{{else}}—{{end}}</td>
           </tr>
         {{else}}<tr><td colspan="4">{{tr "audit.empty"}}</td></tr>{{end}}
       </tbody>

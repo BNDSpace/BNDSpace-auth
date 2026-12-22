@@ -121,11 +121,11 @@ func (s *Service) SaveClient(ctx context.Context, key string, c Client, rotate b
 		if err = t.Q.RevokeIncompatibleGrants(ctx, store.RevokeIncompatibleGrantsParams{ClientID: c.ID, Enabled: c.Enabled, Scopes: c.Scopes}); err != nil {
 			return err
 		}
-		if err = t.Audit(c.ID, "client.save", "", "scopes", "trusted", "enabled", "redirects"); err != nil {
+		if err = t.Audit(c.ID, "client.save", "scopes", "trusted", "enabled", "redirects"); err != nil {
 			return err
 		}
 		if rotate && !c.Public {
-			if err = t.Audit(c.ID, "client.rotate", ""); err != nil {
+			if err = t.Audit(c.ID, "client.rotate"); err != nil {
 				return err
 			}
 		}

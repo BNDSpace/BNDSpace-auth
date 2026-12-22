@@ -97,7 +97,7 @@ CREATE TABLE revocations (
 );
 CREATE TABLE audit_log (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, actor text NOT NULL, target text NOT NULL,
-    action text NOT NULL, reason text NOT NULL, fields text[] NOT NULL,
+    action text NOT NULL, fields text[] NOT NULL,
     result text NOT NULL DEFAULT 'success', created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX audit_target ON audit_log(target,id);

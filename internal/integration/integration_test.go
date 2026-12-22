@@ -37,6 +37,7 @@ const sessionCookieName = "__Host-bnds"
 type testApp struct {
 	*app.App
 	DB       *pgxpool.Pool
+	owner    *pgxpool.Pool
 	config   *app.Config
 	Send     func(to, body string) error
 	password string
@@ -91,7 +92,7 @@ func fixture(t *testing.T) (*testApp, string, accounts.Account) {
 	check(t, err)
 	settings, err := app.Load()
 	check(t, err)
-	s := &testApp{DB: db, config: settings, Send: settings.Send}
+	s := &testApp{DB: db, owner: owner, config: settings, Send: settings.Send}
 	settings.Send = func(to, body string) error { return s.Send(to, body) }
 	s.App = app.New(db, settings)
 	t.Cleanup(func() { s.config.Redis.Close() })
@@ -311,6 +312,9 @@ func TestHTTP(t *testing.T) {
 		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "</html>") {
 			t.Errorf("%s: %d", path, rec.Code)
 		}
+		if strings.Contains(rec.Body.String(), `name="reason"`) {
+			t.Errorf("%s still requests an operation reason", path)
+		}
 	}
 	r := httptest.NewRequest(http.MethodPost, "/logout", nil)
 	r.AddCookie(&http.Cookie{Name: sessionCookieName, Value: raw})
@@ -363,21 +367,30 @@ func TestRosterForm(t *testing.T) {
 	}
 	id := field(preview, "preview")
 	form := url.Values{"csrf": {csrf}, "confirm": {"yes"}, "preview": {id}, "action": {"commit"}}
-	commit := func() int {
-		r := httptest.NewRequest("POST", "/admin/import", strings.NewReader(form.Encode()))
+	post := func(path string, form url.Values) int {
+		r := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		return submit(r).Code
 	}
-	if status := commit(); status != 303 {
+	if status := post("/admin/import", form); status != 303 {
 		t.Fatal(status)
 	}
-	if status := commit(); status != 400 {
+	if status := post("/admin/import", form); status != 400 {
 		t.Fatal("reused preview")
 	}
 	rows, err := s.Roster.List(t.Context(), dev, roster.Filter{})
 	check(t, err)
 	if len(rows) != 1 || rows[0].StudentID != "00123456" || rows[0].ImportID == 0 {
 		t.Fatal("missing imported row")
+	}
+	add := url.Values{"csrf": {csrf}, "revision": {"0"}, "student_id": {"00123457"},
+		"name": {"示例同学"}, "label": {"高一"}, "status": {"current"}}
+	if status := post("/admin/roster", add); status != 400 {
+		t.Fatalf("expected confirmation check, got %d", status)
+	}
+	add.Set("confirm", "yes")
+	if status := post("/admin/roster", add); status != 303 {
+		t.Fatalf("adding a roster entry without a reason returned %d", status)
 	}
 }
 
@@ -387,7 +400,7 @@ func TestDeliveryAndExpiry(t *testing.T) {
 	check(t, s.Send("fixture@example.org", "本地测试邮件"))
 	var token string
 	s.Send = func(to, body string) error { _, token, _ = strings.Cut(body, "?token="); return nil }
-	in := admin.Invite{Identity: "staff", Name: "职员", Role: "user", Email: "invite@example.org", Reason: "测试"}
+	in := admin.Invite{Identity: "staff", Name: "职员", Role: "user", Email: "invite@example.org"}
 	check(t, s.Admin.Invite(ctx, accounts.Digest(raw), in))
 	_, err := s.DB.Exec(ctx, "UPDATE invitations SET expires_at=now()-interval '1 second'")
 	check(t, err)

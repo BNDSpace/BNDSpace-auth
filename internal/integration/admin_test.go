@@ -13,6 +13,8 @@ import (
 	"bndspace-auth/internal/problem"
 	"bndspace-auth/internal/roster"
 	"bndspace-auth/internal/web"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestAdminReadsAndInvitations(t *testing.T) {
@@ -38,7 +40,7 @@ func TestAdminReadsAndInvitations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	in := admin.Invite{Email: "pending@example.org", Name: "示例", Identity: "staff", Role: "admin", Reason: "test"}
+	in := admin.Invite{Email: "pending@example.org", Name: "示例", Identity: "staff", Role: "admin"}
 	if err = s.Admin.Invite(ctx, managerKey, in); !errors.Is(err, problem.Denied) {
 		t.Fatal(err)
 	}
@@ -86,28 +88,43 @@ func TestRegistrationTransaction(t *testing.T) {
 	s, raw, dev := fixture(t)
 	ctx, key := t.Context(), accounts.Digest(raw)
 	manager, managerKey := invite(t, s, key, "staff", "admin")
-	if err := s.Admin.SetRegistration(ctx, managerKey, "closed", "test"); !errors.Is(err, problem.Denied) {
+	if err := s.Admin.SetRegistration(ctx, managerKey, "closed"); !errors.Is(err, problem.Denied) {
 		t.Fatal(err)
 	}
 	if _, err := s.Admin.Registration(ctx, manager); !errors.Is(err, problem.Denied) {
 		t.Fatal(err)
 	}
 	// Rejecting the audit record must roll back the preceding settings write.
-	if err := s.Admin.SetRegistration(ctx, key, "closed", strings.Repeat("x", 513)); !errors.Is(err, problem.Invalid) {
-		t.Fatal(err)
+	_, err := s.owner.Exec(ctx, "ALTER TABLE audit_log ADD CONSTRAINT reject_settings CHECK (action <> 'settings')")
+	check(t, err)
+	err = s.Admin.SetRegistration(ctx, key, "closed")
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.ConstraintName != "reject_settings" {
+		t.Fatalf("expected a rejected settings audit, got %v", err)
 	}
+	_, err = s.owner.Exec(ctx, "ALTER TABLE audit_log DROP CONSTRAINT reject_settings")
+	check(t, err)
 	mode, err := s.Admin.Registration(ctx, dev)
 	check(t, err)
 	if mode != "open" {
 		t.Fatal("settings changed despite audit failure")
 	}
-	check(t, s.Admin.SetRegistration(ctx, key, "closed", "test"))
+	check(t, s.Admin.SetRegistration(ctx, key, "closed"))
 	if err = s.Auth.SendCode(ctx, "", auth.CodeRequest{Purpose: "register", Accepted: true, StudentID: "00123456", Name: "小北", Email: "example@example.org"}); !errors.Is(err, problem.Key("errors.registration")) {
 		t.Fatal(err)
 	}
 	events, err := s.Admin.Audit(ctx, dev, "settings", 100)
 	check(t, err)
-	if len(events) != 1 || events[0].Actor != dev.Sub {
+	if len(events) != 1 || events[0].Actor != dev.Sub || events[0].Target != "registration" ||
+		len(events[0].Fields) != 1 || events[0].Fields[0] != "closed" {
 		t.Fatal("expected one committed settings event")
+	}
+	var hasReason bool
+	check(t, s.DB.QueryRow(ctx, `SELECT EXISTS (
+		SELECT FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'audit_log' AND column_name = 'reason'
+	)`).Scan(&hasReason))
+	if hasReason {
+		t.Fatal("audit_log must not have a reason column")
 	}
 }

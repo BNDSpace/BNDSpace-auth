@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"bndspace-auth/internal/accounts"
 	"bndspace-auth/internal/i18n"
@@ -11,7 +10,7 @@ import (
 	"bndspace-auth/internal/store"
 )
 
-type Invite struct{ Email, Name, Identity, Role, Reason string }
+type Invite struct{ Email, Name, Identity, Role string }
 
 func (s *Service) Pending(ctx context.Context, viewer accounts.Account) ([]store.PendingInvitationsRow, error) {
 	if !viewer.Manager() {
@@ -37,7 +36,7 @@ func (s *Service) InviteDev(ctx context.Context, op string, in Invite) error {
 }
 
 func (s *Service) invite(ctx context.Context, key, op string, in Invite) error {
-	if !accounts.ValidEmail(in.Email) || !slices.Contains([]string{"user", "admin", "dev"}, in.Role) || strings.TrimSpace(in.Reason) == "" {
+	if !accounts.ValidEmail(in.Email) || !slices.Contains([]string{"user", "admin", "dev"}, in.Role) {
 		return problem.Invalid
 	}
 	if in.Identity == "staff" {
@@ -59,7 +58,7 @@ func (s *Service) invite(ctx context.Context, key, op string, in Invite) error {
 		if err != nil {
 			return err
 		}
-		return t.Audit(id, "invite", in.Reason, "identity:"+in.Identity, "privilege:"+in.Role)
+		return t.Audit(id, "invite", "identity:"+in.Identity, "privilege:"+in.Role)
 	}
 	var err error
 	if op != "" {
@@ -82,6 +81,6 @@ func (s *Service) CancelInvite(ctx context.Context, key, id string) error {
 		if n != 1 {
 			return problem.Denied
 		}
-		return t.Audit(id, "cancel_invite", "")
+		return t.Audit(id, "cancel_invite")
 	})
 }

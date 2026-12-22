@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"bndspace-auth/internal/accounts"
 	"bndspace-auth/internal/oauth/revocation"
@@ -23,7 +22,7 @@ func New(directory *accounts.Directory, db *store.Queries, revocations *revocati
 	return &Service{directory: directory, db: db, revocations: revocations, origin: origin, send: send}
 }
 
-type Action struct{ Target, Action, Role, Reason string }
+type Action struct{ Target, Action, Role string }
 
 func (s *Service) Apply(ctx context.Context, key string, input Action) (link string, err error) {
 	err = s.directory.Manage(ctx, key, func(t *accounts.Change) error {
@@ -35,7 +34,7 @@ func (s *Service) Apply(ctx context.Context, key string, input Action) (link str
 	return
 }
 
-func (s *Service) OperatorRole(ctx context.Context, op, target, reason string, grant bool) error {
+func (s *Service) OperatorRole(ctx context.Context, op, target string, grant bool) error {
 	if op == "" {
 		return problem.Invalid
 	}
@@ -45,7 +44,7 @@ func (s *Service) OperatorRole(ctx context.Context, op, target, reason string, g
 	}
 	return s.directory.Anonymous(ctx, func(t *accounts.Change) error {
 		t.Actor = "ops:" + op
-		return apply(ctx, t, Action{target, "role", role, reason}, nil, true)
+		return apply(ctx, t, Action{Target: target, Action: "role", Role: role}, nil, true)
 	})
 }
 
@@ -58,7 +57,7 @@ func apply(ctx context.Context, t *accounts.Change, input Action, link *string, 
 	if !ops && (!t.User.Manages(b) || t.User.Sub == b.Sub) {
 		return problem.Denied
 	}
-	if b.Status == "deleted" || strings.TrimSpace(input.Reason) == "" {
+	if b.Status == "deleted" {
 		return problem.Invalid
 	}
 	fields := []string{}
@@ -127,5 +126,5 @@ func apply(ctx context.Context, t *accounts.Change, input Action, link *string, 
 	if n < 1 {
 		return problem.LastDev
 	}
-	return t.Audit(id, action, input.Reason, fields...)
+	return t.Audit(id, action, fields...)
 }

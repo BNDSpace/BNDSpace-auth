@@ -105,13 +105,12 @@ func operate(ctx context.Context, s *app.App, cmd string) error {
 		in.Password = string(pass)
 		return s.Auth.Bootstrap(ctx, operator, in)
 	case "grant-dev", "revoke-dev":
-		return s.Admin.OperatorRole(ctx, operator, read("ops.target"), read("reason"), cmd == "grant-dev")
+		return s.Admin.OperatorRole(ctx, operator, read("ops.target"), cmd == "grant-dev")
 	case "invite-dev":
 		in := admin.Invite{Identity: read("ops.identity"), Email: read("email"), Role: "dev"}
 		if in.Identity == "staff" {
 			in.Name = read("name")
 		}
-		in.Reason = read("reason")
 		return s.Admin.InviteDev(ctx, operator, in)
 	default:
 		fmt.Println("serve | migrate | bootstrap-dev | grant-dev | revoke-dev | invite-dev")

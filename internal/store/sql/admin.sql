@@ -6,12 +6,13 @@ WHERE a.status='normal' AND a.privilege='dev' AND (a.identity='staff' OR s.stude
 SELECT value FROM settings WHERE key='registration';
 
 -- name: GetAudit :many
-SELECT * FROM audit_log WHERE (sqlc.arg(filter)::text='' OR actor=sqlc.arg(filter)
+SELECT id, actor, target, action, fields, result, created_at FROM audit_log
+WHERE (sqlc.arg(filter)::text='' OR actor=sqlc.arg(filter)
  OR target=sqlc.arg(filter) OR action=sqlc.arg(filter)) AND id<sqlc.arg(before_id)
 ORDER BY id DESC LIMIT 100;
 
 -- name: WriteAudit :exec
-INSERT INTO audit_log(actor,target,action,reason,fields) VALUES ($1,$2,$3,$4,$5);
+INSERT INTO audit_log(actor,target,action,fields) VALUES ($1,$2,$3,$4);
 
 -- name: SetRegistration :exec
 UPDATE settings SET value = $1 WHERE key = 'registration';

@@ -51,9 +51,6 @@ func (t *Change) Lookup(sub string) (Account, error) {
 	return Account(a), err
 }
 
-func (t *Change) Audit(target, action, reason string, fields ...string) error {
-	if len(reason) > 512 {
-		return problem.Invalid
-	}
-	return t.Q.WriteAudit(t.ctx, store.WriteAuditParams{Actor: t.Actor, Target: target, Action: action, Reason: reason, Fields: append([]string{}, fields...)})
+func (t *Change) Audit(target, action string, fields ...string) error {
+	return t.Q.WriteAudit(t.ctx, store.WriteAuditParams{Actor: t.Actor, Target: target, Action: action, Fields: append([]string{}, fields...)})
 }

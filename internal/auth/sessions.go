@@ -76,7 +76,7 @@ func (s *Service) Logout(ctx context.Context, key string, all bool) error {
 			if err := revocation.Invalidate(ctx, t, t.Actor, revocation.Policy{}); err != nil {
 				return err
 			}
-			return t.Audit(t.Actor, "logout.all", "")
+			return t.Audit(t.Actor, "logout.all")
 		}
 		if err := t.Q.QueueSession(ctx, store.QueueSessionParams{Sub: t.Actor, Digest: key}); err != nil {
 			return err

@@ -64,7 +64,7 @@ func (s *Service) Update(ctx context.Context, key, kind, old, value, code string
 		if err != nil {
 			return err
 		}
-		return t.Audit(sub, "update", "", kind)
+		return t.Audit(sub, "update", kind)
 	})
 	if err == nil && kind == "password" {
 		s.revocations.Drain(ctx)
@@ -82,7 +82,7 @@ func newPassword(ctx context.Context, t *accounts.Change, id, keep, hash, action
 	if err := revocation.Invalidate(ctx, t, id, revocation.Policy{KeepSession: keep}); err != nil {
 		return err
 	}
-	return t.Audit(id, action, "")
+	return t.Audit(id, action)
 }
 
 func (s *Service) Reset(ctx context.Context, token, email, code, password string) error {

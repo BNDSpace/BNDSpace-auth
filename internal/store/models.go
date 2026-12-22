@@ -13,7 +13,6 @@ type AuditLog struct {
 	Actor     string
 	Target    string
 	Action    string
-	Reason    string
 	Fields    []string
 	Result    string
 	CreatedAt time.Time

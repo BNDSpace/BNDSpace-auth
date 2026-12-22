@@ -73,7 +73,7 @@ func (s *Service) Rebind(ctx context.Context, key, id, name string) error {
 		if err = Bind(ctx, t, a.Sub, entry); err != nil {
 			return err
 		}
-		return t.Audit(a.Sub, "bind", "", "student_id", "username", "grade")
+		return t.Audit(a.Sub, "bind", "student_id", "username", "grade")
 	})
 }
 
@@ -96,8 +96,8 @@ func (s *Service) Preview(ctx context.Context, key string, data []byte, ext stri
 	return
 }
 
-func (s *Service) Edit(ctx context.Context, key string, e Entry, revision int64, reason string) error {
-	if err := e.normalize(); err != nil || reason == "" {
+func (s *Service) Edit(ctx context.Context, key string, e Entry, revision int64) error {
+	if err := e.normalize(); err != nil {
 		return problem.Invalid
 	}
 	return s.accounts.Manage(ctx, key, func(t *accounts.Change) error {
@@ -112,7 +112,7 @@ func (s *Service) Edit(ctx context.Context, key string, e Entry, revision int64,
 		if revision != old.Revision {
 			return problem.Stale
 		}
-		return saveRow(ctx, t, old, e, 0, reason)
+		return saveRow(ctx, t, old, e, 0)
 	})
 }
 
@@ -152,7 +152,7 @@ func (s *Service) Import(ctx context.Context, key string, p Preview, choice map[
 					continue
 				}
 			}
-			if err = saveRow(ctx, t, d.Old, d.Next, batch, ""); err != nil {
+			if err = saveRow(ctx, t, d.Old, d.Next, batch); err != nil {
 				return err
 			}
 		}
@@ -160,11 +160,11 @@ func (s *Service) Import(ctx context.Context, key string, p Preview, choice map[
 		if err = t.Q.AdvanceSnapshot(ctx, batch); err != nil {
 			return err
 		}
-		return t.Audit(fmt.Sprint(batch), "roster.import", "")
+		return t.Audit(fmt.Sprint(batch), "roster.import")
 	})
 }
 
-func saveRow(ctx context.Context, t *accounts.Change, old Row, e Entry, batch int64, reason string) error {
+func saveRow(ctx context.Context, t *accounts.Change, old Row, e Entry, batch int64) error {
 	id, err := t.Q.SaveRosterEntry(ctx, store.SaveRosterEntryParams{
 		StudentID: e.StudentID, Name: e.Name, GradeLabel: e.Label, Grade: int16(e.Grade), Division: e.Division, RosterStatus: e.Status,
 		Manual: batch == 0, Batch: batch,
@@ -189,7 +189,7 @@ func saveRow(ctx context.Context, t *accounts.Change, old Row, e Entry, batch in
 		if err = Bind(ctx, t, old.Sub, e); err != nil {
 			return err
 		}
-		if err = t.Audit(old.Sub, "roster.sync", "", fields...); err != nil {
+		if err = t.Audit(old.Sub, "roster.sync", fields...); err != nil {
 			return err
 		}
 	}
@@ -197,5 +197,5 @@ func saveRow(ctx context.Context, t *accounts.Change, old Row, e Entry, batch in
 	if batch != 0 {
 		action = "roster.snapshot"
 	}
-	return t.Audit(id, action, reason, fields...)
+	return t.Audit(id, action, fields...)
 }

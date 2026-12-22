@@ -102,9 +102,9 @@ func (s *Service) Register(ctx context.Context, in Registration) (string, error)
 		}
 		t.Actor = sub
 		if in.Invitation != "" {
-			return t.Audit(sub, "accept_invitation", "", "privilege")
+			return t.Audit(sub, "accept_invitation", "privilege")
 		}
-		return t.Audit(sub, "register", "", "student_id")
+		return t.Audit(sub, "register", "student_id")
 	})
 	return sub, err
 }
@@ -141,6 +141,6 @@ func (s *Service) Bootstrap(ctx context.Context, op string, in Registration) err
 		if err != nil {
 			return err
 		}
-		return t.Audit(id, "bootstrap", "initial setup", "privilege")
+		return t.Audit(id, "bootstrap", "privilege")
 	})
 }

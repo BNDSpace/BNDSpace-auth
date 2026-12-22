@@ -141,7 +141,7 @@ func (s *Service) Consent(ctx context.Context, key, code, decision string) (view
 		if err != nil {
 			return err
 		}
-		if err = t.Audit(t.Actor, "grant."+client.ID, "", c.Scope...); err != nil {
+		if err = t.Audit(t.Actor, "grant."+client.ID, c.Scope...); err != nil {
 			return err
 		}
 		next, err = s.upstream.AcceptConsent(ctx, code, c.Scope, ref)
@@ -155,7 +155,7 @@ func (s *Service) Revoke(ctx context.Context, key, id string) error {
 		if err := t.Q.RevokeGrant(ctx, store.RevokeGrantParams{Sub: t.Actor, ClientID: id}); err != nil {
 			return err
 		}
-		return t.Audit(t.Actor, "grant.revoke", "", id)
+		return t.Audit(t.Actor, "grant.revoke", id)
 	})
 	if err == nil {
 		s.revocations.Drain(ctx)

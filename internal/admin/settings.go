@@ -22,7 +22,7 @@ func (s *Service) Registration(ctx context.Context, viewer accounts.Account) (st
 	return s.db.GetRegistration(ctx)
 }
 
-func (s *Service) SetRegistration(ctx context.Context, key, mode, reason string) error {
+func (s *Service) SetRegistration(ctx context.Context, key, mode string) error {
 	if mode != "open" && mode != "closed" {
 		return problem.Invalid
 	}
@@ -33,6 +33,6 @@ func (s *Service) SetRegistration(ctx context.Context, key, mode, reason string)
 		if err := t.Q.SetRegistration(ctx, mode); err != nil {
 			return err
 		}
-		return t.Audit("registration", "settings", reason, mode)
+		return t.Audit("registration", "settings", mode)
 	})
 }
