@@ -6,12 +6,19 @@ for a change. Run the commands below from the repository root.
 
 ## Run checks
 
-With the Go version in [go.mod](../go.mod), run the unit tests and static
-checks on the host.
+[CI](../.github/workflows/ci.yml) runs on pull requests targeting `main` and
+pushes to `main`. The checks report failures without blocking merges. You can
+also run the workflow manually from GitHub Actions.
+
+Use the Go version in [go.mod](../go.mod) to run the same checks locally.
+`gofmt -l` should print no filenames.
 
 ```sh
-go test ./...
+gofmt -l .
+go mod tidy -diff
 go vet ./...
+go test -race ./...
+sqlc diff
 ```
 
 Unit tests live alongside their packages. They cover roster formats,
