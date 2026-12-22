@@ -79,7 +79,12 @@ CREATE TABLE password_resets (
 CREATE TABLE clients (
     id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL, redirects text[] NOT NULL,
     scopes text[] NOT NULL CHECK ('openid'=ANY(scopes)), trusted boolean NOT NULL DEFAULT false,
-    enabled boolean NOT NULL DEFAULT true
+    enabled boolean NOT NULL DEFAULT true,
+    revision bigint NOT NULL DEFAULT 1,
+    sync_state text NOT NULL DEFAULT 'ready' CHECK (sync_state IN ('ready','create','update','rotate')),
+    sync_attempts integer NOT NULL DEFAULT 0,
+    retry_at timestamptz NOT NULL DEFAULT now(),
+    registration_id text NOT NULL DEFAULT gen_random_uuid()::text
 );
 CREATE TABLE app_grants (
     account_id uuid REFERENCES accounts, client_id text REFERENCES clients,
@@ -100,6 +105,15 @@ CREATE TABLE audit_log (
     action text NOT NULL, fields text[] NOT NULL,
     result text NOT NULL DEFAULT 'success', created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Keep the displayed reference and the exact search key identical, including historical events.
+-- +goose StatementBegin
+CREATE FUNCTION audit_ref(value text) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+    SELECT CASE WHEN value ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+        THEN '#' || left(encode(sha256(convert_to(value, 'UTF8')), 'hex'), 12)
+        ELSE value END
+$$;
+-- +goose StatementEnd
 CREATE INDEX audit_target ON audit_log(target,id);
 CREATE TABLE settings (key text PRIMARY KEY, value text NOT NULL);
 INSERT INTO settings VALUES ('registration','open');
@@ -124,3 +138,4 @@ END $$;
 DROP TABLE settings,audit_log,revocations,app_grants,clients,password_resets,invitations,login_sessions,
 sessions,agreements,student_profiles,roster_decisions,roster_entries,roster_imports,staff_profiles,accounts;
 DROP FUNCTION guard_identity();
+DROP FUNCTION audit_ref(text);

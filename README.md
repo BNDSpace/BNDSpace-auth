@@ -112,7 +112,7 @@ make test-down
 
 Go 单测覆盖名册格式、凭据、授权字段和翻译。`make test` 在独立 Compose project 中运行 PostgreSQL、Redis、Hydra 和 Mailpit 集成测试。测试使用独立临时 schema 和受限数据库角色，测试邮箱无公网投递。可使用 `make LOCAL_DEPS=1 test` 复用宿主机模块缓存。
 
-迁移放在 `internal/store/migrations/`，由 `bndspace-auth migrate` 运行。修改 SQL 后使用 sqlc v1.31.1 执行 `sqlc generate` 并提交生成文件，运行 `sqlc diff` 检查两者是否一致。Hydra 使用单独的数据库和迁移容器。各模块的单元测试与代码放在一起，[跨模块集成测试](internal/integration/) 由 Compose 启用。
+首次部署只需要 `00001_auth.sql`，已包含客户端同步状态和审计引用函数。迁移放在 `internal/store/migrations/`，由 `bndspace-auth migrate` 运行。修改 SQL 后使用 sqlc v1.31.1 执行 `sqlc generate` 并提交生成文件，运行 `sqlc diff` 检查两者是否一致。Hydra 使用单独的数据库和迁移容器。各模块的单元测试与代码放在一起，[跨模块集成测试](internal/integration/) 由 Compose 启用。
 
 ## 上线前
 
