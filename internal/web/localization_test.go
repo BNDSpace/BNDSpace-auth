@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path"
 	"regexp"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"bndspace-auth/internal/i18n"
 	"bndspace-auth/internal/oauth"
 	"bndspace-auth/internal/problem"
+	"bndspace-auth/internal/roster"
 )
 
 func TestPageAssets(t *testing.T) {
@@ -72,12 +74,12 @@ func TestTemplateTranslations(t *testing.T) {
 }
 
 func TestAccountHeader(t *testing.T) {
-	account := accounts.Account{Sub: "11111111-2222-3333-4444-555555555555", Identity: "staff", Nick: "example"}
+	account := accounts.Account{Sub: "11111111-2222-3333-4444-555555555555", Identity: "staff", Nickname: "example", RealName: "Sample Staff"}
 	for locale, tpl := range templates() {
 		var b bytes.Buffer
 		check(t, tpl.ExecuteTemplate(&b, "layout", page{"Page": "account", "A": account, "Locale": string(locale)}))
 		html := b.String()
-		if strings.Contains(html, account.Sub) || !strings.Contains(html, account.Nick) {
+		if strings.Contains(html, account.Sub) || !strings.Contains(html, account.Nickname) || !strings.Contains(html, account.RealName) {
 			t.Errorf("%s: profile should show the username without the UUID", locale)
 		}
 		header, _, _ := strings.Cut(html, "</header>")
@@ -89,6 +91,24 @@ func TestAccountHeader(t *testing.T) {
 			if !strings.Contains(header, option) || strings.Contains(header, option+` aria-current="true"`) != (lang == locale) {
 				t.Errorf("%s: incorrect language option %s", locale, lang)
 			}
+		}
+	}
+}
+
+func TestProfileTemplates(t *testing.T) {
+	row := roster.Row{Entry: roster.Entry{RealName: "Alice", StudentID: "01234567", RosterStatus: "current"}, Sub: "linked", Privilege: "dev"}
+	for locale, tpl := range templates() {
+		var b bytes.Buffer
+		check(t, tpl.ExecuteTemplate(&b, "roster", page{"Items": []roster.Row{row}, "Filter": url.Values{}}))
+		for _, s := range []string{row.RealName, locale.Enum(row.Privilege), locale.Enum(row.RosterStatus)} {
+			if !strings.Contains(b.String(), s) {
+				t.Fatalf("%s: missing %s in roster", locale, s)
+			}
+		}
+		b.Reset()
+		check(t, tpl.ExecuteTemplate(&b, "public", page{"Page": "register", "Token": "example", "Identity": "staff", "Privilege": "admin"}))
+		if !strings.Contains(b.String(), locale.Text("invitation.summary", locale.Enum("staff"), locale.Enum("admin"))) {
+			t.Fatalf("%s: invitation summary missing", locale)
 		}
 	}
 }

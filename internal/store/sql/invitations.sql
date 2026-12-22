@@ -4,7 +4,7 @@ VALUES (sqlc.arg(digest), sqlc.arg(email)::text, sqlc.arg(identity), sqlc.arg(pr
 RETURNING id::text;
 
 -- name: PendingInvitations :many
-SELECT id::text, coalesce(email,'')::text AS email, identity, privilege AS role, expires_at
+SELECT id::text, coalesce(email,'')::text AS email, identity, privilege, expires_at
 FROM invitations
 WHERE cancelled_at IS NULL AND used_at IS NULL AND expires_at > now()
     AND (sqlc.arg(is_dev)::boolean OR privilege = 'user')

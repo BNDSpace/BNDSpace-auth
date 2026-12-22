@@ -38,7 +38,7 @@ func managerOnly(next echo.HandlerFunc) echo.HandlerFunc {
 func (w *web) accountsPage(c *echo.Context) error {
 	ctx, f := c.Request().Context(), fields(c)
 	if c.Request().Method == "POST" {
-		link, err := w.Admin.Apply(ctx, sessionKey(c), admin.Action{Target: f("id"), Action: f("action"), Role: f("role")})
+		link, err := w.Admin.Apply(ctx, sessionKey(c), admin.Action{Target: f("id"), Action: f("action"), Privilege: f("role")})
 		if err != nil {
 			return err
 		}
@@ -66,7 +66,7 @@ func (w *web) invitesPage(c *echo.Context) error {
 		if f("id") != "" {
 			err = w.Admin.CancelInvite(ctx, key, f("id"))
 		} else {
-			err = w.Admin.Invite(ctx, key, admin.Invite{Email: f("email"), Name: f("name"), Identity: "staff", Role: f("role")})
+			err = w.Admin.Invite(ctx, key, admin.Invite{Email: f("email"), RealName: f("name"), Identity: "staff", Privilege: f("role")})
 		}
 		if err != nil {
 			return err

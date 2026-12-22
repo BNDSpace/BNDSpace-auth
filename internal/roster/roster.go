@@ -22,13 +22,13 @@ func New(directory *accounts.Directory, q *store.Queries) *Service {
 	return &Service{accounts: directory, queries: q}
 }
 
-type Filter struct{ Search, Grade, Division, Status, Bound, After string }
+type Filter struct{ Search, Grade, Division, RosterStatus, Bound, After string }
 
 func (s *Service) List(ctx context.Context, viewer accounts.Account, f Filter) ([]Row, error) {
 	if !viewer.Manager() {
 		return nil, problem.Denied
 	}
-	return rows(ctx, s.queries, store.ListRosterParams{Search: f.Search, Grade: f.Grade, Division: f.Division, Status: f.Status, Bound: f.Bound, Cursor: f.After, PageSize: 100})
+	return rows(ctx, s.queries, store.ListRosterParams{Search: f.Search, Grade: f.Grade, Division: f.Division, RosterStatus: f.RosterStatus, Bound: f.Bound, Cursor: f.After, PageSize: 100})
 }
 
 func rows(ctx context.Context, q *store.Queries, params store.ListRosterParams) ([]Row, error) {
@@ -38,28 +38,28 @@ func rows(ctx context.Context, q *store.Queries, params store.ListRosterParams) 
 	}
 	out := make([]Row, len(records))
 	for i, r := range records {
-		out[i] = Row{Entry: Entry{StudentID: r.StudentID, Name: r.Name, Label: r.GradeLabel, Grade: int(r.Grade), Division: r.Division, Status: r.RosterStatus},
-			ID: r.ID, Sub: r.Sub, Role: r.Role, Revision: r.Revision, ImportID: r.ImportID, Manual: r.Manual}
+		out[i] = Row{Entry: Entry{StudentID: r.StudentID, RealName: r.RealName, Label: r.GradeLabel, Grade: int(r.Grade), Division: r.Division, RosterStatus: r.RosterStatus},
+			ID: r.ID, Sub: r.Sub, Privilege: r.Privilege, Revision: r.Revision, ImportID: r.ImportID, Manual: r.Manual}
 	}
 	return out, nil
 }
 
 func Match(ctx context.Context, t *accounts.Change, id, name string) (Entry, error) {
-	r, err := t.Q.MatchStudent(ctx, store.MatchStudentParams{StudentID: id, Name: name})
+	r, err := t.Q.MatchStudent(ctx, store.MatchStudentParams{StudentID: id, RealName: name})
 	if errors.Is(err, store.ErrNotFound) {
 		return Entry{}, problem.MatchFailed
 	}
 	if err != nil {
 		return Entry{}, err
 	}
-	return Entry{StudentID: r.StudentID, Name: r.Name, Label: r.GradeLabel, Grade: int(r.Grade), Division: r.Division, Status: r.RosterStatus}, nil
+	return Entry{StudentID: r.StudentID, RealName: r.RealName, Label: r.GradeLabel, Grade: int(r.Grade), Division: r.Division, RosterStatus: r.RosterStatus}, nil
 }
 
 func Bind(ctx context.Context, t *accounts.Change, sub string, e Entry) error {
-	if err := t.Q.SetAccountName(ctx, store.SetAccountNameParams{Sub: sub, Username: e.Name}); err != nil {
+	if err := t.Q.SetAccountName(ctx, store.SetAccountNameParams{Sub: sub, Username: e.RealName}); err != nil {
 		return err
 	}
-	return t.Q.BindStudent(ctx, store.BindStudentParams{Sub: sub, StudentID: e.StudentID, Grade: int16(e.Grade), Division: e.Division, GradeLabel: e.Label, RosterStatus: e.Status})
+	return t.Q.BindStudent(ctx, store.BindStudentParams{Sub: sub, StudentID: e.StudentID, Grade: int16(e.Grade), Division: e.Division, GradeLabel: e.Label, RosterStatus: e.RosterStatus})
 }
 
 func (s *Service) Rebind(ctx context.Context, key, id, name string) error {
@@ -146,14 +146,14 @@ func (s *Service) Import(ctx context.Context, key, id string, choice map[string]
 
 func saveRow(ctx context.Context, t *accounts.Change, old Row, e Entry, batch int64) error {
 	id, err := t.Q.SaveRosterEntry(ctx, store.SaveRosterEntryParams{
-		StudentID: e.StudentID, Name: e.Name, GradeLabel: e.Label, Grade: int16(e.Grade), Division: e.Division, RosterStatus: e.Status,
+		StudentID: e.StudentID, RealName: e.RealName, GradeLabel: e.Label, Grade: int16(e.Grade), Division: e.Division, RosterStatus: e.RosterStatus,
 		Manual: batch == 0, Batch: batch,
 	})
 	if err != nil {
 		return err
 	}
 	fields := []string{}
-	if old.Name != e.Name {
+	if old.RealName != e.RealName {
 		fields = append(fields, "name")
 	}
 	if old.Label != e.Label {
@@ -162,8 +162,8 @@ func saveRow(ctx context.Context, t *accounts.Change, old Row, e Entry, batch in
 	if old.Division != e.Division {
 		fields = append(fields, "division")
 	}
-	if old.Status != e.Status {
-		fields = append(fields, "roster_status:"+e.Status)
+	if old.RosterStatus != e.RosterStatus {
+		fields = append(fields, "roster_status:"+e.RosterStatus)
 	}
 	if old.Sub != "" && e != old.Entry {
 		if err = Bind(ctx, t, old.Sub, e); err != nil {

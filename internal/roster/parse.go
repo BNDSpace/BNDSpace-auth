@@ -16,13 +16,13 @@ import (
 )
 
 type Entry struct {
-	StudentID, Name, Label string
-	Grade                  int
-	Division, Status       string
+	StudentID, RealName, Label string
+	Grade                      int
+	Division, RosterStatus     string
 }
 type Row struct {
 	Entry
-	ID, Sub, Role      string
+	ID, Sub, Privilege string
 	Revision, ImportID int64
 	Manual             bool
 }
@@ -43,7 +43,7 @@ var Grades = func() map[string]int {
 
 func (e *Entry) normalize() error {
 	e.Grade = Grades[e.Label]
-	if !accounts.StudentNumber.MatchString(e.StudentID) || !accounts.ValidName(e.Name) || e.Grade == 0 || (e.Status != "current" && e.Status != "alumni") {
+	if !accounts.StudentNumber.MatchString(e.StudentID) || !accounts.ValidName(e.RealName) || e.Grade == 0 || (e.RosterStatus != "current" && e.RosterStatus != "alumni") {
 		return problem.Invalid
 	}
 	e.Division = "本部"
@@ -134,7 +134,7 @@ func Parse(data []byte, ext string) (entries []Entry, err error) {
 		if len(row) <= slices.Max(indices) {
 			return nil, problem.BadSheet
 		}
-		e := Entry{StudentID: strings.TrimSpace(row[indices[0]]), Name: strings.TrimSpace(row[indices[1]]), Label: strings.TrimSpace(row[indices[2]]), Status: "current"}
+		e := Entry{StudentID: strings.TrimSpace(row[indices[0]]), RealName: strings.TrimSpace(row[indices[1]]), Label: strings.TrimSpace(row[indices[2]]), RosterStatus: "current"}
 		if e.normalize() != nil || seen[e.StudentID] {
 			return nil, problem.InvalidRow(i + 2)
 		}

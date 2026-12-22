@@ -14,7 +14,7 @@ func TestRosterPreviewLifecycle(t *testing.T) {
 	s, raw, dev := fixture(t)
 	ctx, key := t.Context(), accounts.Digest(raw)
 	_, otherKey := invite(t, s, key, "staff", "admin")
-	entry := roster.Entry{StudentID: "00000011", Name: "Sample", Label: "初一", Status: "current"}
+	entry := roster.Entry{StudentID: "00000011", RealName: "Sample", Label: "初一", RosterStatus: "current"}
 	check(t, s.Roster.Edit(ctx, key, entry, 0))
 	preview := func() roster.Preview {
 		t.Helper()

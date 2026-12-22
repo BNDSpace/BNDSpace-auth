@@ -22,6 +22,8 @@ HTTP 和运维 CLI 共用一个 Go 程序。[启动入口](cmd/bndspace-auth/mai
 
 数据库由 pgx 连接，常规查询写在 [按业务划分的 SQL 文件](internal/store/sql/) 中。sqlc 为每条命名查询生成带参数类型的 Go 方法。例如 [名册查询](internal/store/sql/roster.sql) 生成 `ListRoster`，业务模块传入筛选条件即可。会话、账号列表和 UserInfo 共用的账号字段与协议检查集中在 [directory.go](internal/store/directory.go)，避免维护多份相同的联表查询。
 
+账号代码使用 `Nickname` 表示登录名，`RealName` 表示真实姓名，`Privilege` 表示认证后台权限，`Identity` 表示身份，`RosterStatus` 表示在册状态。OIDC 的 `profile` 只提供登录名相关字段，姓名需要 `real_name` 授权。
+
 ## 本地运行
 
 需要 Docker Compose、Make 和 OpenSSL。首次运行会创建 `.secrets/` 和权限为 600 的 `.env.bndspace-auth`，分别保存开发密钥和 SMTP 配置。密钥与数据库卷配套保管。重复运行不会更换已有密钥。

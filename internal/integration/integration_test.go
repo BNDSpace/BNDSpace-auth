@@ -99,7 +99,7 @@ func fixture(t *testing.T) (*testApp, string, accounts.Account) {
 	check(t, s.config.Redis.Ping(ctx).Err())
 	passphrase := accounts.Random()
 	s.password = passphrase
-	reg := auth.Registration{Nick: "operator", Name: "测试人员", Email: "owner@example.org", Password: passphrase}
+	reg := auth.Registration{Nickname: "operator", RealName: "测试人员", Email: "owner@example.org", Password: passphrase}
 	check(t, s.Auth.Bootstrap(ctx, "test", reg))
 	if s.Auth.Bootstrap(ctx, "test", reg) == nil {
 		t.Fatal("duplicate bootstrap")
@@ -224,7 +224,7 @@ func TestOIDC(t *testing.T) {
 	}
 	info, err := s.OAuth.UserInfo(ctx, first.Access)
 	check(t, err)
-	if len(info) != 3 || info["sub"] != dev.Sub || info["nickname"] != dev.Nick {
+	if len(info) != 3 || info["sub"] != dev.Sub || info["nickname"] != dev.Nickname {
 		t.Fatal("unexpected claims")
 	}
 	var links int
@@ -424,11 +424,11 @@ func TestDeliveryAndExpiry(t *testing.T) {
 	check(t, s.Send("fixture@example.org", "本地测试邮件"))
 	var token string
 	s.Send = func(to, body string) error { _, token, _ = strings.Cut(body, "?token="); return nil }
-	in := admin.Invite{Identity: "staff", Name: "职员", Role: "user", Email: "invite@example.org"}
+	in := admin.Invite{Identity: "staff", RealName: "职员", Privilege: "user", Email: "invite@example.org"}
 	check(t, s.Admin.Invite(ctx, accounts.Digest(raw), in))
 	_, err := s.DB.Exec(ctx, "UPDATE invitations SET expires_at=now()-interval '1 second'")
 	check(t, err)
-	if _, err = s.Auth.Register(ctx, auth.Registration{Invitation: token, Nick: "expired", Accepted: true, Password: accounts.Random()}); err != problem.Expired {
+	if _, err = s.Auth.Register(ctx, auth.Registration{Invitation: token, Nickname: "expired", Accepted: true, Password: accounts.Random()}); err != problem.Expired {
 		t.Fatal(err)
 	}
 	var accounts int

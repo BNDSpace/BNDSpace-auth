@@ -23,20 +23,24 @@ func (a Account) Eligible() bool {
 	return a.Status == "normal" && a.Agreed && (a.Identity == "staff" || a.StudentID != "")
 }
 
-func (a Account) Manager() bool { return a.Eligible() && (a.Role == "admin" || a.Role == "dev") }
+func (a Account) Manager() bool {
+	return a.Eligible() && (a.Privilege == "admin" || a.Privilege == "dev")
+}
 
-func (a Account) Manages(b Account) bool { return a.Manager() && (a.Role == "dev" || b.Role == "user") }
+func (a Account) Manages(b Account) bool {
+	return a.Manager() && (a.Privilege == "dev" || b.Privilege == "user")
+}
 
-func (a Account) Developer() bool { return a.Manager() && a.Role == "dev" }
+func (a Account) Developer() bool { return a.Manager() && a.Privilege == "dev" }
 
 func Random() string           { return rand.Text() + rand.Text() }
 func Digest(raw string) string { v := sha256.Sum256([]byte(raw)); return hex.EncodeToString(v[:]) }
 
 var StudentNumber = regexp.MustCompile(`^[0-9]{8}$`)
-var nickPattern = regexp.MustCompile(`^[\p{Han}a-zA-Z0-9_-]{3,32}$`)
+var nicknamePattern = regexp.MustCompile(`^[\p{Han}a-zA-Z0-9_-]{3,32}$`)
 
-func ValidNick(n string) bool {
-	return nickPattern.MatchString(n) && !StudentNumber.MatchString(n) && !slices.Contains([]string{"admin", "root", "dev", "system", "bndspace"}, strings.ToLower(n))
+func ValidNickname(n string) bool {
+	return nicknamePattern.MatchString(n) && !StudentNumber.MatchString(n) && !slices.Contains([]string{"admin", "root", "dev", "system", "bndspace"}, strings.ToLower(n))
 }
 
 func ValidName(n string) bool {

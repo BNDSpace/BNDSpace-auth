@@ -8,17 +8,17 @@ func TestManagementPolicy(t *testing.T) {
 		actor                       Account
 		manageUsers, manageManagers bool
 	}{
-		{"ordinary user", Account{Status: "normal", Agreed: true, Identity: "staff", Role: "user"}, false, false},
-		{"staff admin", Account{Status: "normal", Agreed: true, Identity: "staff", Role: "admin"}, true, false},
-		{"unbound student", Account{Status: "normal", Agreed: true, Identity: "student", Role: "dev"}, false, false},
-		{"alumni dev", Account{Status: "normal", Agreed: true, Identity: "student", StudentID: "01234567", Enrollment: "alumni", Role: "dev"}, true, true},
-		{"pending agreements", Account{Status: "normal", Identity: "staff", Role: "dev"}, false, false},
-		{"banned", Account{Status: "banned", Agreed: true, Identity: "staff", Role: "dev"}, false, false},
+		{"ordinary user", Account{Status: "normal", Agreed: true, Identity: "staff", Privilege: "user"}, false, false},
+		{"staff admin", Account{Status: "normal", Agreed: true, Identity: "staff", Privilege: "admin"}, true, false},
+		{"unbound student", Account{Status: "normal", Agreed: true, Identity: "student", Privilege: "dev"}, false, false},
+		{"alumni dev", Account{Status: "normal", Agreed: true, Identity: "student", StudentID: "01234567", RosterStatus: "alumni", Privilege: "dev"}, true, true},
+		{"pending agreements", Account{Status: "normal", Identity: "staff", Privilege: "dev"}, false, false},
+		{"banned", Account{Status: "banned", Agreed: true, Identity: "staff", Privilege: "dev"}, false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			a := tt.actor
-			if a.Manager() != tt.manageUsers || a.Manages(Account{Role: "user"}) != tt.manageUsers ||
-				a.Developer() != tt.manageManagers || a.Manages(Account{Role: "admin"}) != tt.manageManagers || a.Manages(Account{Role: "dev"}) != tt.manageManagers {
+			if a.Manager() != tt.manageUsers || a.Manages(Account{Privilege: "user"}) != tt.manageUsers ||
+				a.Developer() != tt.manageManagers || a.Manages(Account{Privilege: "admin"}) != tt.manageManagers || a.Manages(Account{Privilege: "dev"}) != tt.manageManagers {
 				t.Fatal("unexpected privileges")
 			}
 		})

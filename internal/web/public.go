@@ -42,7 +42,7 @@ func (w *web) code(c *echo.Context) error {
 	f := fields(c)
 	err := w.Auth.SendCode(ctx, sessionKey(c), auth.CodeRequest{
 		Purpose: f("purpose"), Email: f("email"), Accepted: accepted(f),
-		StudentID: f("student_id"), Name: f("name"),
+		StudentID: f("student_id"), RealName: f("name"),
 	})
 	if err != nil {
 		return err
@@ -104,14 +104,14 @@ func (w *web) signup(c *echo.Context) error {
 		if err != nil {
 			return problem.Expired
 		}
-		v["Identity"], v["Role"] = info.Identity, info.Privilege
+		v["Identity"], v["Privilege"] = info.Identity, info.Privilege
 	}
 	v["Token"] = token
 	if c.Request().Method == "POST" {
 		if err := w.Auth.Proof(ctx, f("proof")); err != nil {
 			return err
 		}
-		_, err := w.Auth.Register(ctx, auth.Registration{Nick: f("nickname"), Name: f("name"), StudentID: f("student_id"),
+		_, err := w.Auth.Register(ctx, auth.Registration{Nickname: f("nickname"), RealName: f("name"), StudentID: f("student_id"),
 			Email: f("email"), Code: f("code"), Password: f("password"), Accepted: accepted(f), Invitation: token})
 		if err != nil {
 			return err

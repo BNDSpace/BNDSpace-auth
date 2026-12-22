@@ -65,8 +65,8 @@ func (s *Service) Proof(ctx context.Context, raw string) error {
 }
 
 type CodeRequest struct {
-	Purpose, Email, StudentID, Name string
-	Accepted                        bool
+	Purpose, Email, StudentID, RealName string
+	Accepted                            bool
 }
 
 // SendCode binds the code to its purpose and the current account where needed.
@@ -81,7 +81,7 @@ func (s *Service) SendCode(ctx context.Context, key string, in CodeRequest) erro
 		}
 		purpose += ":" + a.Sub
 	case "register":
-		if err := s.checkRegistration(ctx, in.Accepted, in.StudentID, in.Name); err != nil {
+		if err := s.checkRegistration(ctx, in.Accepted, in.StudentID, in.RealName); err != nil {
 			return err
 		}
 	case "recover":

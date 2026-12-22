@@ -8,7 +8,7 @@
     {{template "heading-icon" "user-plus"}}
     {{if .Token}}
       <h1>{{tr "invite.accept"}}</h1>
-      <p>{{tr "invitation.summary" (enum .Identity) (enum .Role)}}</p>
+      <p>{{tr "invitation.summary" (enum .Identity) (enum .Privilege)}}</p>
     {{else}}
       <h1>{{tr "register.title"}}</h1>
       <p>{{tr "register.description"}}</p>

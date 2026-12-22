@@ -8,17 +8,17 @@
   </search>
   {{range .Items}}
     <section class="record">
-      <h3>{{.Nick}}{{if .Name}} · {{.Name}}{{end}}</h3>
+      <h3>{{.Nickname}}{{if .RealName}} · {{.RealName}}{{end}}</h3>
       {{if .Email}}<p>{{.Email}}</p>{{end}}
       <div class="tags">
         <span class="tag">{{enum .Identity}}</span>
-        <span class="tag">{{enum .Role}}</span>
+        <span class="tag">{{enum .Privilege}}</span>
         <span class="tag">{{enum .Status}}</span>
-        {{if .StudentID}}<span class="tag">{{.StudentID}} · {{enum .Enrollment}}</span>{{end}}
+        {{if .StudentID}}<span class="tag">{{.StudentID}} · {{enum .RosterStatus}}</span>{{end}}
       </div>
       {{if ne .Sub $.A.Sub}}
         <details>
-          <summary>{{tr "accounts.manage"}}<span class="sr-only"> {{.Nick}}</span></summary>
+          <summary>{{tr "accounts.manage"}}<span class="sr-only"> {{.Nickname}}</span></summary>
           <form method="post">
             {{template "csrf" $}}<input type="hidden" name="id" value="{{.Sub}}">
             <label>{{tr "action"}}
@@ -73,7 +73,7 @@
     <h3>{{tr "invite.pending"}}</h3>
     {{range .Items}}
       <details>
-        <summary>{{.Email}} · {{enum .Identity}} · {{enum .Role}}</summary>
+        <summary>{{.Email}} · {{enum .Identity}} · {{enum .Privilege}}</summary>
         <p>{{tr "invite.expires" (date .ExpiresAt)}}</p>
         <form method="post">
           {{template "csrf" $}}{{template "check" .}}

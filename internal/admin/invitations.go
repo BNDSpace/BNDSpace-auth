@@ -10,7 +10,7 @@ import (
 	"bndspace-auth/internal/store"
 )
 
-type Invite struct{ Email, Name, Identity, Role string }
+type Invite struct{ Email, RealName, Identity, Privilege string }
 
 func (s *Service) Pending(ctx context.Context, viewer accounts.Account) ([]store.PendingInvitationsRow, error) {
 	if !viewer.Manager() {
@@ -31,16 +31,16 @@ func (s *Service) InviteDev(ctx context.Context, op string, in Invite) error {
 	if op == "" {
 		return problem.Denied
 	}
-	in.Role = "dev"
+	in.Privilege = "dev"
 	return s.invite(ctx, "", op, in)
 }
 
 func (s *Service) invite(ctx context.Context, key, op string, in Invite) error {
-	if !accounts.ValidEmail(in.Email) || !slices.Contains([]string{"user", "admin", "dev"}, in.Role) {
+	if !accounts.ValidEmail(in.Email) || !slices.Contains([]string{"user", "admin", "dev"}, in.Privilege) {
 		return problem.Invalid
 	}
 	if in.Identity == "staff" {
-		if !accounts.ValidName(in.Name) {
+		if !accounts.ValidName(in.RealName) {
 			return problem.Invalid
 		}
 	} else if in.Identity != "student" || op == "" {
@@ -51,14 +51,14 @@ func (s *Service) invite(ctx context.Context, key, op string, in Invite) error {
 	save := func(t *accounts.Change) error {
 		if op != "" {
 			t.Actor = "ops:" + op
-		} else if in.Role != "user" && !t.User.Developer() {
+		} else if in.Privilege != "user" && !t.User.Developer() {
 			return problem.Denied
 		}
-		id, err := t.Q.CreateInvitation(ctx, store.CreateInvitationParams{Digest: accounts.Digest(token), Email: in.Email, Identity: in.Identity, Privilege: in.Role, Username: in.Name, Inviter: t.User.Sub})
+		id, err := t.Q.CreateInvitation(ctx, store.CreateInvitationParams{Digest: accounts.Digest(token), Email: in.Email, Identity: in.Identity, Privilege: in.Privilege, Username: in.RealName, Inviter: t.User.Sub})
 		if err != nil {
 			return err
 		}
-		return t.Audit(id, "invite", "identity:"+in.Identity, "privilege:"+in.Role)
+		return t.Audit(id, "invite", "identity:"+in.Identity, "privilege:"+in.Privilege)
 	}
 	var err error
 	if op != "" {

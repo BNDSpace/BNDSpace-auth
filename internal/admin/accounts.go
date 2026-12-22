@@ -22,7 +22,7 @@ func New(directory *accounts.Directory, db *store.Queries, revocations *revocati
 	return &Service{directory: directory, db: db, revocations: revocations, origin: origin, send: send}
 }
 
-type Action struct{ Target, Action, Role string }
+type Action struct{ Target, Action, Privilege string }
 
 func (s *Service) Apply(ctx context.Context, key string, input Action) (link string, err error) {
 	err = s.directory.Manage(ctx, key, func(t *accounts.Change) error {
@@ -34,7 +34,7 @@ func (s *Service) Apply(ctx context.Context, key string, input Action) (link str
 	return
 }
 
-func (s *Service) OperatorRole(ctx context.Context, op, target string, grant bool) error {
+func (s *Service) OperatorPrivilege(ctx context.Context, op, target string, grant bool) error {
 	if op == "" {
 		return problem.Invalid
 	}
@@ -44,12 +44,12 @@ func (s *Service) OperatorRole(ctx context.Context, op, target string, grant boo
 	}
 	return s.directory.Anonymous(ctx, func(t *accounts.Change) error {
 		t.Actor = "ops:" + op
-		return apply(ctx, t, Action{Target: target, Action: "role", Role: role}, nil, true)
+		return apply(ctx, t, Action{Target: target, Action: "role", Privilege: role}, nil, true)
 	})
 }
 
 func apply(ctx context.Context, t *accounts.Change, input Action, link *string, ops bool) error {
-	id, action, role := input.Target, input.Action, input.Role
+	id, action, role := input.Target, input.Action, input.Privilege
 	b, err := t.Lookup(id)
 	if err != nil {
 		return err
@@ -63,14 +63,14 @@ func apply(ctx context.Context, t *accounts.Change, input Action, link *string, 
 	fields := []string{}
 	switch action {
 	case "role":
-		if (!ops && t.User.Role != "dev") || !slices.Contains([]string{"user", "admin", "dev"}, role) ||
-			(ops && role == "user" && b.Role != "dev") ||
+		if (!ops && t.User.Privilege != "dev") || !slices.Contains([]string{"user", "admin", "dev"}, role) ||
+			(ops && role == "user" && b.Privilege != "dev") ||
 			(role == "admin" && b.Identity != "staff") || (role != "user" && (b.Status != "normal" || (b.Identity == "student" && b.StudentID == ""))) {
 			return problem.Denied
 		}
 
 		err = t.Q.SetPrivilege(ctx, store.SetPrivilegeParams{Sub: id, Privilege: role})
-		fields = []string{"privilege:" + b.Role + "->" + role}
+		fields = []string{"privilege:" + b.Privilege + "->" + role}
 	case "ban", "unban":
 		status := "banned"
 		if action == "unban" {

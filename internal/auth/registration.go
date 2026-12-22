@@ -39,12 +39,12 @@ func (s *Service) checkRegistration(ctx context.Context, accepted bool, id, name
 }
 
 type Registration struct {
-	Nick, Email, Password, Name, StudentID, Code, Invitation string
-	Accepted                                                 bool
+	Nickname, Email, Password, RealName, StudentID, Code, Invitation string
+	Accepted                                                         bool
 }
 
 func (s *Service) Register(ctx context.Context, in Registration) (string, error) {
-	if !in.Accepted || !accounts.ValidNick(in.Nick) {
+	if !in.Accepted || !accounts.ValidNickname(in.Nickname) {
 		return "", problem.Invalid
 	}
 	if in.Invitation == "" {
@@ -76,7 +76,7 @@ func (s *Service) Register(ctx context.Context, in Registration) (string, error)
 				}
 			}
 			if identity == "staff" {
-				in.Name = invite.Username
+				in.RealName = invite.Username
 			}
 			if err = t.Q.ConsumeInvitation(ctx, token); err != nil {
 				return err
@@ -87,7 +87,7 @@ func (s *Service) Register(ctx context.Context, in Registration) (string, error)
 		var e roster.Entry
 		if identity == "student" {
 			var err error
-			e, err = roster.Match(ctx, t, in.StudentID, in.Name)
+			e, err = roster.Match(ctx, t, in.StudentID, in.RealName)
 			if err != nil {
 				return err
 			}
@@ -110,7 +110,7 @@ func (s *Service) Register(ctx context.Context, in Registration) (string, error)
 }
 
 func create(ctx context.Context, t *accounts.Change, in Registration, identity, role, hash string, e roster.Entry) (string, error) {
-	id, err := t.Q.CreateAccount(ctx, store.CreateAccountParams{Identity: identity, Privilege: role, Username: in.Name, Nickname: in.Nick, Email: in.Email, PasswordHash: hash})
+	id, err := t.Q.CreateAccount(ctx, store.CreateAccountParams{Identity: identity, Privilege: role, Username: in.RealName, Nickname: in.Nickname, Email: in.Email, PasswordHash: hash})
 	if err != nil {
 		return "", err
 	}
@@ -121,7 +121,7 @@ func create(ctx context.Context, t *accounts.Change, in Registration, identity, 
 }
 
 func (s *Service) Bootstrap(ctx context.Context, op string, in Registration) error {
-	if op == "" || !accounts.ValidNick(in.Nick) || !accounts.ValidEmail(in.Email) || !accounts.ValidName(in.Name) {
+	if op == "" || !accounts.ValidNickname(in.Nickname) || !accounts.ValidEmail(in.Email) || !accounts.ValidName(in.RealName) {
 		return problem.Invalid
 	}
 	hash, err := passwordHash(in.Password)

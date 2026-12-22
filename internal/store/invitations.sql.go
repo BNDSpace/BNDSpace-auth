@@ -123,7 +123,7 @@ func (q *Queries) InvitationInfo(ctx context.Context, digest string) (Invitation
 }
 
 const pendingInvitations = `-- name: PendingInvitations :many
-SELECT id::text, coalesce(email,'')::text AS email, identity, privilege AS role, expires_at
+SELECT id::text, coalesce(email,'')::text AS email, identity, privilege, expires_at
 FROM invitations
 WHERE cancelled_at IS NULL AND used_at IS NULL AND expires_at > now()
     AND ($1::boolean OR privilege = 'user')
@@ -134,7 +134,7 @@ type PendingInvitationsRow struct {
 	ID        string
 	Email     string
 	Identity  string
-	Role      string
+	Privilege string
 	ExpiresAt time.Time
 }
 
@@ -151,7 +151,7 @@ func (q *Queries) PendingInvitations(ctx context.Context, isDev bool) ([]Pending
 			&i.ID,
 			&i.Email,
 			&i.Identity,
-			&i.Role,
+			&i.Privilege,
 			&i.ExpiresAt,
 		); err != nil {
 			return nil, err

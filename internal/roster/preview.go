@@ -140,9 +140,9 @@ func compare(old []Row, in []Entry) importPlan {
 			kind = "diff.added"
 		case e == r.Entry:
 			kind = "diff.matched"
-		case e.Status != r.Status && e.Status == "current":
+		case e.RosterStatus != r.RosterStatus && e.RosterStatus == "current":
 			kind = "diff.returning"
-		case e.Status != r.Status:
+		case e.RosterStatus != r.RosterStatus:
 			kind = "diff.leaving"
 		}
 		d := Diff{r, e, kind, r.Manual && e != r.Entry}
@@ -154,7 +154,7 @@ func compare(old []Row, in []Entry) importPlan {
 		if r.Sub != "" {
 			p.Stats["diff.linked"]++
 		}
-		if r.Role == "dev" {
+		if r.Privilege == "dev" {
 			p.Stats["diff.dev"]++
 		}
 	}
@@ -165,7 +165,7 @@ func compare(old []Row, in []Entry) importPlan {
 	for _, r := range old {
 		if _, ok := prev[r.StudentID]; ok {
 			e := r.Entry
-			e.Status = "alumni"
+			e.RosterStatus = "alumni"
 			add(r, e)
 		}
 	}

@@ -19,8 +19,8 @@ func (q *Queries) AdvanceSnapshot(ctx context.Context, batch int64) error {
 }
 
 const listRoster = `-- name: ListRoster :many
-SELECT r.student_id, r.name, r.grade_label, r.grade, r.division, r.roster_status, r.id::text AS id,
-       coalesce(s.account_id::text,'')::text AS sub, coalesce(a.privilege,'')::text AS role,
+SELECT r.student_id, r.name AS real_name, r.grade_label, r.grade, r.division, r.roster_status, r.id::text AS id,
+       coalesce(s.account_id::text,'')::text AS sub, coalesce(a.privilege,'')::text AS privilege,
        r.revision, coalesce(r.import_id,0)::bigint AS import_id, r.manual
 FROM roster_entries r LEFT JOIN student_profiles s USING(student_id) LEFT JOIN accounts a ON a.sub = s.account_id
 WHERE ($1::text = '' OR r.student_id = $1 OR r.name ILIKE '%' || $1 || '%')
@@ -34,26 +34,26 @@ ORDER BY r.student_id LIMIT nullif($8::int, 0)
 `
 
 type ListRosterParams struct {
-	Search    string
-	StudentID string
-	Grade     string
-	Division  string
-	Status    string
-	Bound     string
-	Cursor    string
-	PageSize  int32
+	Search       string
+	StudentID    string
+	Grade        string
+	Division     string
+	RosterStatus string
+	Bound        string
+	Cursor       string
+	PageSize     int32
 }
 
 type ListRosterRow struct {
 	StudentID    string
-	Name         string
+	RealName     string
 	GradeLabel   string
 	Grade        int16
 	Division     string
 	RosterStatus string
 	ID           string
 	Sub          string
-	Role         string
+	Privilege    string
 	Revision     int64
 	ImportID     int64
 	Manual       bool
@@ -65,7 +65,7 @@ func (q *Queries) ListRoster(ctx context.Context, arg ListRosterParams) ([]ListR
 		arg.StudentID,
 		arg.Grade,
 		arg.Division,
-		arg.Status,
+		arg.RosterStatus,
 		arg.Bound,
 		arg.Cursor,
 		arg.PageSize,
@@ -79,14 +79,14 @@ func (q *Queries) ListRoster(ctx context.Context, arg ListRosterParams) ([]ListR
 		var i ListRosterRow
 		if err := rows.Scan(
 			&i.StudentID,
-			&i.Name,
+			&i.RealName,
 			&i.GradeLabel,
 			&i.Grade,
 			&i.Division,
 			&i.RosterStatus,
 			&i.ID,
 			&i.Sub,
-			&i.Role,
+			&i.Privilege,
 			&i.Revision,
 			&i.ImportID,
 			&i.Manual,
@@ -102,19 +102,19 @@ func (q *Queries) ListRoster(ctx context.Context, arg ListRosterParams) ([]ListR
 }
 
 const matchStudent = `-- name: MatchStudent :one
-SELECT student_id, name, grade_label, grade, division, roster_status
+SELECT student_id, name AS real_name, grade_label, grade, division, roster_status
 FROM roster_entries r WHERE r.student_id = $1 AND name = $2 AND roster_status = 'current'
     AND NOT EXISTS (SELECT FROM student_profiles s WHERE s.student_id = $1)
 `
 
 type MatchStudentParams struct {
 	StudentID string
-	Name      string
+	RealName  string
 }
 
 type MatchStudentRow struct {
 	StudentID    string
-	Name         string
+	RealName     string
 	GradeLabel   string
 	Grade        int16
 	Division     string
@@ -122,11 +122,11 @@ type MatchStudentRow struct {
 }
 
 func (q *Queries) MatchStudent(ctx context.Context, arg MatchStudentParams) (MatchStudentRow, error) {
-	row := q.db.QueryRow(ctx, matchStudent, arg.StudentID, arg.Name)
+	row := q.db.QueryRow(ctx, matchStudent, arg.StudentID, arg.RealName)
 	var i MatchStudentRow
 	err := row.Scan(
 		&i.StudentID,
-		&i.Name,
+		&i.RealName,
 		&i.GradeLabel,
 		&i.Grade,
 		&i.Division,
@@ -188,7 +188,7 @@ RETURNING id::text
 
 type SaveRosterEntryParams struct {
 	StudentID    string
-	Name         string
+	RealName     string
 	GradeLabel   string
 	Grade        int16
 	Division     string
@@ -200,7 +200,7 @@ type SaveRosterEntryParams struct {
 func (q *Queries) SaveRosterEntry(ctx context.Context, arg SaveRosterEntryParams) (string, error) {
 	row := q.db.QueryRow(ctx, saveRosterEntry,
 		arg.StudentID,
-		arg.Name,
+		arg.RealName,
 		arg.GradeLabel,
 		arg.Grade,
 		arg.Division,

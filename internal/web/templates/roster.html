@@ -52,18 +52,18 @@
     <tbody>
       {{range .Items}}
         <tr>
-          <td>{{.Name}}<br><small>{{.StudentID}}</small></td>
+          <td>{{.RealName}}<br><small>{{.StudentID}}</small></td>
           <td>{{.Label}}</td>
-          <td><span class="tag">{{enum .Status}}</span>{{if .Manual}} · {{tr "manual"}}{{end}}</td>
-          <td>{{if .Sub}}{{tr "linked"}} · {{enum .Role}}{{else}}{{tr "unlinked"}}{{end}}</td>
+          <td><span class="tag">{{enum .RosterStatus}}</span>{{if .Manual}} · {{tr "manual"}}{{end}}</td>
+          <td>{{if .Sub}}{{tr "linked"}} · {{enum .Privilege}}{{else}}{{tr "unlinked"}}{{end}}</td>
           <td>
             <details>
-              <summary>{{tr "edit"}}<span class="sr-only"> {{.Name}} {{.StudentID}}</span></summary>
+              <summary>{{tr "edit"}}<span class="sr-only"> {{.RealName}} {{.StudentID}}</span></summary>
               <form method="post">
                 {{template "csrf" $}}
                 <input type="hidden" name="student_id" value="{{.StudentID}}">
                 <input type="hidden" name="revision" value="{{.Revision}}">
-                <label>{{tr "name"}}<input name="name" value="{{.Name}}" required></label>
+                <label>{{tr "name"}}<input name="name" value="{{.RealName}}" required></label>
                 {{template "enrollment" .}}{{template "confirm" .}}
               </form>
             </details>
@@ -81,7 +81,7 @@
 <label>{{tr "enrollment"}}
   <select name="status">
     <option value="current">{{tr "current"}}</option>
-    <option value="alumni" {{if eq .Status "alumni"}}selected{{end}}>{{tr "alumni"}}</option>
+    <option value="alumni" {{if eq .RosterStatus "alumni"}}selected{{end}}>{{tr "alumni"}}</option>
   </select>
 </label>
 {{end}}
@@ -103,10 +103,10 @@
       <tbody>
         {{range .Preview.Changes}}
           <tr>
-            <td>{{.Next.StudentID}} {{if .Old.Sub}}{{tr "linked"}} · {{enum .Old.Role}}{{end}}</td>
+            <td>{{.Next.StudentID}} {{if .Old.Sub}}{{tr "linked"}} · {{enum .Old.Privilege}}{{end}}</td>
             <td>{{tr .Kind}}</td>
-            <td>{{.Old.Name}} {{.Old.Label}} {{enum .Old.Status}}</td>
-            <td>{{.Next.Name}} {{.Next.Label}} {{enum .Next.Status}}</td>
+            <td>{{.Old.RealName}} {{.Old.Label}} {{enum .Old.RosterStatus}}</td>
+            <td>{{.Next.RealName}} {{.Next.Label}} {{enum .Next.RosterStatus}}</td>
             <td>
               {{if .Conflict}}
                 <select name="{{.Old.ID}}" required aria-label='{{tr "decision"}} {{.Next.StudentID}}'>

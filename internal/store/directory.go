@@ -10,9 +10,9 @@ import (
 // Keep the agreement check and profile join in the same statement as the
 // caller's filter so they see one snapshot. No caller supplies SQL.
 type AccountView struct {
-	Sub, Identity, Role, Status, Name, Nick, Email, StudentID, Division, Enrollment string
-	Grade                                                                           int
-	Verified, Agreed                                                                bool
+	Sub, Identity, Privilege, Status, RealName, Nickname, Email, StudentID, Division, RosterStatus string
+	Grade                                                                                          int
+	Verified, Agreed                                                                               bool
 }
 
 type Versions struct{ Privacy, Terms string }

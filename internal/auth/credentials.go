@@ -24,7 +24,7 @@ func (s *Service) Update(ctx context.Context, key, kind, old, value, code string
 	}
 	switch kind {
 	case "nickname":
-		if !accounts.ValidNick(value) {
+		if !accounts.ValidNickname(value) {
 			return problem.Invalid
 		}
 	case "email":

@@ -25,7 +25,7 @@ func invite(t *testing.T, s *testApp, key, identity, role string) (accounts.Acco
 	ctx := t.Context()
 	var token string
 	s.Send = func(to, body string) error { _, token, _ = strings.Cut(body, "?token="); return nil }
-	in := admin.Invite{Email: accounts.Random() + "@example.org", Identity: identity, Role: role, Name: "职员"}
+	in := admin.Invite{Email: accounts.Random() + "@example.org", Identity: identity, Privilege: role, RealName: "职员"}
 	if key == "" {
 		check(t, s.Admin.InviteDev(ctx, "operator", in))
 	} else {
@@ -36,7 +36,7 @@ func invite(t *testing.T, s *testApp, key, identity, role string) (accounts.Acco
 	if count != 0 {
 		t.Fatal("invitation created account prematurely")
 	}
-	reg := auth.Registration{Invitation: token, Nick: accounts.Random()[:14], Password: accounts.Random(), Accepted: true, StudentID: "00123456", Name: "小北"}
+	reg := auth.Registration{Invitation: token, Nickname: accounts.Random()[:14], Password: accounts.Random(), Accepted: true, StudentID: "00123456", RealName: "小北"}
 	id, err := s.Auth.Register(ctx, reg)
 	check(t, err)
 	if _, err = s.Auth.Register(ctx, reg); err == nil {
@@ -46,7 +46,7 @@ func invite(t *testing.T, s *testApp, key, identity, role string) (accounts.Acco
 	check(t, err)
 	a, err := s.Accounts.Session(ctx, accounts.Digest(raw))
 	check(t, err)
-	if a.Sub != id || a.Identity != identity || a.Role != role {
+	if a.Sub != id || a.Identity != identity || a.Privilege != role {
 		t.Fatal("incorrect activation")
 	}
 	return a, accounts.Digest(raw)
@@ -57,7 +57,7 @@ func TestRosterAndRoles(t *testing.T) {
 	ctx := t.Context()
 	key := accounts.Digest(raw)
 	_, adminKey := invite(t, s, key, "staff", "admin")
-	student := roster.Entry{StudentID: "00123456", Name: "小北", Label: "初二", Status: "current"}
+	student := roster.Entry{StudentID: "00123456", RealName: "小北", Label: "初二", RosterStatus: "current"}
 	check(t, s.Roster.Edit(ctx, adminKey, student, 0))
 	snapshot := []byte("学号,姓名,年级\n00123456,小北,初二\n00123457,同学乙,高一")
 	p, err := s.Roster.Preview(ctx, adminKey, snapshot, ".csv")
@@ -73,16 +73,16 @@ func TestRosterAndRoles(t *testing.T) {
 	check(t, err)
 	check(t, s.Roster.Import(ctx, adminKey, p.ID, nil))
 	for _, action := range []string{"reset", "unbind", "ban", "delete", "role"} {
-		if _, err = s.Admin.Apply(ctx, adminKey, admin.Action{Target: dev.Sub, Action: action, Role: "user"}); !errors.Is(err, problem.Denied) {
+		if _, err = s.Admin.Apply(ctx, adminKey, admin.Action{Target: dev.Sub, Action: action, Privilege: "user"}); !errors.Is(err, problem.Denied) {
 			t.Fatalf("admin action %s: %v", action, err)
 		}
 	}
-	if _, err = s.Admin.Apply(ctx, key, admin.Action{Target: dev.Sub, Action: "role", Role: "admin"}); !errors.Is(err, problem.Denied) {
+	if _, err = s.Admin.Apply(ctx, key, admin.Action{Target: dev.Sub, Action: "role", Privilege: "admin"}); !errors.Is(err, problem.Denied) {
 		t.Fatal("student admin not rejected")
 	}
 	student.Label = "初三"
 	check(t, s.Roster.Edit(ctx, adminKey, student, 2))
-	check(t, s.Roster.Edit(ctx, adminKey, roster.Entry{StudentID: "00123458", Name: "同学丙", Label: "高一", Status: "current"}, 0))
+	check(t, s.Roster.Edit(ctx, adminKey, roster.Entry{StudentID: "00123458", RealName: "同学丙", Label: "高一", RosterStatus: "current"}, 0))
 	upload := []byte("学号,姓名,年级\n00123459,同学丁,高一")
 	p, err = s.Roster.Preview(ctx, adminKey, upload, ".csv")
 	check(t, err)
@@ -104,27 +104,27 @@ func TestRosterAndRoles(t *testing.T) {
 	check(t, s.Roster.Import(ctx, adminKey, p.ID, choices))
 	rows, err := s.Roster.List(ctx, owner, roster.Filter{})
 	check(t, err)
-	if len(rows) != 4 || rows[1].Status != "alumni" || rows[1].Name != "同学乙" || rows[1].Grade != 10 || !rows[2].Manual || rows[2].Status != "current" {
+	if len(rows) != 4 || rows[1].RosterStatus != "alumni" || rows[1].RealName != "同学乙" || rows[1].Grade != 10 || !rows[2].Manual || rows[2].RosterStatus != "current" {
 		t.Fatal("lost roster data")
 	}
 	a, err := s.Accounts.Session(ctx, dk)
 	check(t, err)
-	if !a.Manager() || a.Enrollment != "alumni" || a.Grade != 9 {
+	if !a.Manager() || a.RosterStatus != "alumni" || a.Grade != 9 {
 		t.Fatal("alumni dev sync")
 	}
-	check(t, s.Admin.OperatorRole(ctx, "ops", owner.Sub, false))
+	check(t, s.Admin.OperatorPrivilege(ctx, "ops", owner.Sub, false))
 	if _, err = s.Admin.Apply(ctx, key, admin.Action{Target: a.Sub, Action: "unbind"}); !errors.Is(err, problem.Denied) {
 		t.Fatal("demoted operator still authorized")
 	}
-	if err = s.Admin.OperatorRole(ctx, "ops", a.Sub, false); !errors.Is(err, problem.LastDev) {
+	if err = s.Admin.OperatorPrivilege(ctx, "ops", a.Sub, false); !errors.Is(err, problem.LastDev) {
 		t.Fatalf("last dev guard: %v", err)
 	}
-	check(t, s.Admin.OperatorRole(ctx, "ops", owner.Sub, true))
+	check(t, s.Admin.OperatorPrivilege(ctx, "ops", owner.Sub, true))
 	_, err = s.Admin.Apply(ctx, key, admin.Action{Target: a.Sub, Action: "unbind"})
 	check(t, err)
 	a, err = s.Accounts.Session(ctx, dk)
 	check(t, err)
-	if a.Manager() || a.StudentID != "" || a.Name != "" || a.Role != "dev" {
+	if a.Manager() || a.StudentID != "" || a.RealName != "" || a.Privilege != "dev" {
 		t.Fatal("bad unbind")
 	}
 	check(t, s.Roster.Rebind(ctx, dk, "00123459", "同学丁"))
@@ -135,8 +135,8 @@ func TestRosterAndRoles(t *testing.T) {
 	}
 	// Only one of two concurrent transitions may leave the last eligible dev.
 	result := make(chan error, 2)
-	go func() { result <- s.Admin.OperatorRole(ctx, "ops", owner.Sub, false) }()
-	go func() { result <- s.Admin.OperatorRole(ctx, "ops", a.Sub, false) }()
+	go func() { result <- s.Admin.OperatorPrivilege(ctx, "ops", owner.Sub, false) }()
+	go func() { result <- s.Admin.OperatorPrivilege(ctx, "ops", a.Sub, false) }()
 	e1, e2 := <-result, <-result
 	if !(e1 == nil && errors.Is(e2, problem.LastDev) || e2 == nil && errors.Is(e1, problem.LastDev)) {
 		t.Fatalf("concurrent role change %v %v", e1, e2)
@@ -152,14 +152,14 @@ func TestAccountLifecycle(t *testing.T) {
 	s, raw, _ := fixture(t)
 	ctx := t.Context()
 	key := accounts.Digest(raw)
-	student := roster.Entry{StudentID: "00000009", Name: "示例学生", Label: "直升七年级", Status: "current"}
+	student := roster.Entry{StudentID: "00000009", RealName: "示例学生", Label: "直升七年级", RosterStatus: "current"}
 	check(t, s.Roster.Edit(ctx, key, student, 0))
 	var code string
 	s.Send = func(to, body string) error { code = regexp.MustCompile("[0-9]{6}").FindString(body); return nil }
-	reg := auth.Registration{Nick: "example_student", Email: accounts.Random() + "@example.org", Password: accounts.Random(), StudentID: student.StudentID, Name: student.Name, Accepted: true}
+	reg := auth.Registration{Nickname: "example_student", Email: accounts.Random() + "@example.org", Password: accounts.Random(), StudentID: student.StudentID, RealName: student.RealName, Accepted: true}
 	register := func() string {
 		t.Helper()
-		check(t, s.Auth.SendCode(ctx, "", auth.CodeRequest{Purpose: "register", Email: reg.Email, Accepted: true, StudentID: reg.StudentID, Name: reg.Name}))
+		check(t, s.Auth.SendCode(ctx, "", auth.CodeRequest{Purpose: "register", Email: reg.Email, Accepted: true, StudentID: reg.StudentID, RealName: reg.RealName}))
 		reg.Code = code
 		id, err := s.Auth.Register(ctx, reg)
 		check(t, err)
@@ -171,7 +171,7 @@ func TestAccountLifecycle(t *testing.T) {
 	id := register()
 	get := func(p string) string {
 		t.Helper()
-		r, err := s.Auth.Login(ctx, reg.Nick, p)
+		r, err := s.Auth.Login(ctx, reg.Nickname, p)
 		check(t, err)
 		return accounts.Digest(r)
 	}
@@ -194,14 +194,14 @@ func TestAccountLifecycle(t *testing.T) {
 	}
 	_, err = s.Admin.Apply(ctx, key, admin.Action{Target: id, Action: "ban"})
 	check(t, err)
-	student.Name = "新姓名"
+	student.RealName = "新姓名"
 	check(t, s.Roster.Edit(ctx, key, student, 1))
-	if _, err = s.Auth.Login(ctx, reg.Nick, reg.Password); err == nil {
+	if _, err = s.Auth.Login(ctx, reg.Nickname, reg.Password); err == nil {
 		t.Fatal("roster unbanned user")
 	}
 	_, err = s.Admin.Apply(ctx, key, admin.Action{Target: id, Action: "delete"})
 	check(t, err)
-	reg.Name = student.Name
+	reg.RealName = student.RealName
 	// Move only this fixture's cooldown forward to simulate registration after 60 seconds.
 	check(t, s.config.Redis.Del(ctx, "auth:quota:"+s.mac("resend:"+strings.ToLower(reg.Email))).Err())
 	if register() == id {
@@ -209,7 +209,7 @@ func TestAccountLifecycle(t *testing.T) {
 	}
 	var audit string
 	check(t, s.DB.QueryRow(ctx, "SELECT string_agg(row_to_json(a)::text,',') FROM audit_log a").Scan(&audit))
-	for _, pii := range []string{student.Name, reg.Nick, reg.Email, reg.Password, student.StudentID, link} {
+	for _, pii := range []string{student.RealName, reg.Nickname, reg.Email, reg.Password, student.StudentID, link} {
 		if strings.Contains(audit, pii) {
 			t.Fatal("personal value in audit")
 		}
@@ -241,15 +241,15 @@ func TestVerification(t *testing.T) {
 	var code string
 	s.Send = func(to, body string) error { code = regexp.MustCompile("[0-9]{6}").FindString(body); return nil }
 	email := accounts.Random() + "@example.org"
-	student := roster.Entry{StudentID: "00123457", Name: "小北", Label: "初二", Status: "current"}
+	student := roster.Entry{StudentID: "00123457", RealName: "小北", Label: "初二", RosterStatus: "current"}
 	check(t, s.Roster.Edit(ctx, accounts.Digest(raw), student, 0))
-	req := auth.CodeRequest{Purpose: "register", Email: email, Accepted: true, StudentID: student.StudentID, Name: student.Name}
+	req := auth.CodeRequest{Purpose: "register", Email: email, Accepted: true, StudentID: student.StudentID, RealName: student.RealName}
 	check(t, s.Auth.SendCode(ctx, "", req))
 	if s.Auth.SendCode(ctx, "", req) == nil {
 		t.Fatal("cooldown missing")
 	}
 	try := func(code string) error {
-		_, err := s.Auth.Register(ctx, auth.Registration{Accepted: true, Email: email, Nick: "verify", Code: code, Password: accounts.Random()})
+		_, err := s.Auth.Register(ctx, auth.Registration{Accepted: true, Email: email, Nickname: "verify", Code: code, Password: accounts.Random()})
 		return err
 	}
 	for range 5 {
@@ -261,7 +261,7 @@ func TestVerification(t *testing.T) {
 		t.Fatal("attempt limit ignored")
 	}
 	for i := 0; i < 10; i++ {
-		who := a.Nick
+		who := a.Nickname
 		if i%2 == 0 {
 			who = a.Email
 		}
@@ -277,7 +277,7 @@ func TestVerification(t *testing.T) {
 func TestWebSignup(t *testing.T) {
 	s, raw, _ := fixture(t)
 	ctx := t.Context()
-	check(t, s.Roster.Edit(ctx, accounts.Digest(raw), roster.Entry{StudentID: "00000010", Name: "小北", Label: "高一", Status: "current"}, 0))
+	check(t, s.Roster.Edit(ctx, accounts.Digest(raw), roster.Entry{StudentID: "00000010", RealName: "小北", Label: "高一", RosterStatus: "current"}, 0))
 	h := web.New(s.App)
 	req := httptest.NewRequest("GET", "/register", nil)
 	rec := httptest.NewRecorder()
@@ -332,7 +332,7 @@ func TestContactAndRecovery(t *testing.T) {
 	check(t, s.Auth.Update(ctx, key, "nickname", pass, "changed", ""))
 	a, err = s.Accounts.Session(ctx, key)
 	check(t, err)
-	if a.Nick != "changed" || !a.Verified || a.Email != email {
+	if a.Nickname != "changed" || !a.Verified || a.Email != email {
 		t.Fatal("profile did not update")
 	}
 	send := func() string {

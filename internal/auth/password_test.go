@@ -14,7 +14,7 @@ func check(t *testing.T, err error) {
 }
 
 func TestCredentials(t *testing.T) {
-	if accounts.ValidNick("root") || accounts.ValidNick("12345678") || accounts.ValidNick("alias@test.net") || !accounts.ValidNick("七班_12") {
+	if accounts.ValidNickname("root") || accounts.ValidNickname("12345678") || accounts.ValidNickname("alias@test.net") || !accounts.ValidNickname("七班_12") {
 		t.Fatal("nickname")
 	}
 	if _, err := passwordHash("short"); err == nil {

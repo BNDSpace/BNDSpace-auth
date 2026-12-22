@@ -51,10 +51,10 @@ func operate(ctx context.Context, s *app.App, name string, in *os.File, out io.W
 	switch name {
 	case "bootstrap-dev":
 		var reg auth.Registration
-		if reg.Nick, err = read("Username"); err != nil {
+		if reg.Nickname, err = read("Username"); err != nil {
 			return err
 		}
-		if reg.Name, err = read("Full name"); err != nil {
+		if reg.RealName, err = read("Full name"); err != nil {
 			return err
 		}
 		if reg.Email, err = read("Email"); err != nil {
@@ -73,7 +73,7 @@ func operate(ctx context.Context, s *app.App, name string, in *os.File, out io.W
 		if err != nil {
 			return err
 		}
-		return s.Admin.OperatorRole(ctx, operator, target, name == "grant-dev")
+		return s.Admin.OperatorPrivilege(ctx, operator, target, name == "grant-dev")
 	case "invite-dev":
 		var invite admin.Invite
 		if invite.Identity, err = read("Identity (student / staff)"); err != nil {
@@ -83,7 +83,7 @@ func operate(ctx context.Context, s *app.App, name string, in *os.File, out io.W
 			return err
 		}
 		if invite.Identity == "staff" {
-			if invite.Name, err = read("Full name"); err != nil {
+			if invite.RealName, err = read("Full name"); err != nil {
 				return err
 			}
 		}

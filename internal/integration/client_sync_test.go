@@ -73,7 +73,7 @@ func TestClientSyncDoesNotBlockWrites(t *testing.T) {
 		if _, err = s.OAuth.SaveClient(fast, key, c, false); !errors.Is(err, problem.Key("errors.clientBusy")) {
 			t.Fatalf("same-client edit: %v", err)
 		}
-		check(t, s.Roster.Edit(fast, key, roster.Entry{StudentID: "00123456", Name: "Sample", Label: "初一", Status: "current"}, 0))
+		check(t, s.Roster.Edit(fast, key, roster.Entry{StudentID: "00123456", RealName: "Sample", Label: "初一", RosterStatus: "current"}, 0))
 	}()
 	check(t, <-done)
 	_, saved, err := s.OAuth.Clients(ctx, dev, c.ID)

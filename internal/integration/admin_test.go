@@ -42,7 +42,7 @@ func TestAdminReadsAndInvitations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	in := admin.Invite{Email: "pending@example.org", Name: "示例", Identity: "staff", Role: "admin"}
+	in := admin.Invite{Email: "pending@example.org", RealName: "示例", Identity: "staff", Privilege: "admin"}
 	if err = s.Admin.Invite(ctx, managerKey, in); !errors.Is(err, problem.Denied) {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestRegistrationTransaction(t *testing.T) {
 		t.Fatal("settings changed despite audit failure")
 	}
 	check(t, s.Admin.SetRegistration(ctx, key, "closed"))
-	if err = s.Auth.SendCode(ctx, "", auth.CodeRequest{Purpose: "register", Accepted: true, StudentID: "00123456", Name: "小北", Email: "example@example.org"}); !errors.Is(err, problem.Key("errors.registration")) {
+	if err = s.Auth.SendCode(ctx, "", auth.CodeRequest{Purpose: "register", Accepted: true, StudentID: "00123456", RealName: "小北", Email: "example@example.org"}); !errors.Is(err, problem.Key("errors.registration")) {
 		t.Fatal(err)
 	}
 	events, err := s.Admin.Audit(ctx, dev, "settings", 100)

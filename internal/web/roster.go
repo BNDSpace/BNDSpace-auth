@@ -19,13 +19,13 @@ func (w *web) rosterPage(c *echo.Context) error {
 		if err != nil {
 			return problem.Invalid
 		}
-		e := roster.Entry{StudentID: f("student_id"), Name: f("name"), Label: f("label"), Status: f("status")}
+		e := roster.Entry{StudentID: f("student_id"), RealName: f("name"), Label: f("label"), RosterStatus: f("status")}
 		if err = w.Roster.Edit(ctx, sessionKey(c), e, rev); err != nil {
 			return err
 		}
 		return redirect(c, c.Path()+"?q="+e.StudentID)
 	}
-	filter := roster.Filter{Search: strings.TrimSpace(f("q")), Grade: f("grade"), Division: f("division"), Status: f("status"), Bound: f("bound"), After: f("after")}
+	filter := roster.Filter{Search: strings.TrimSpace(f("q")), Grade: f("grade"), Division: f("division"), RosterStatus: f("status"), Bound: f("bound"), After: f("after")}
 	items, err := w.Roster.List(ctx, current(c), filter)
 	if err != nil {
 		return err

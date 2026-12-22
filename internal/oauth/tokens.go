@@ -19,8 +19,8 @@ func claims(a accounts.Account, scopes []string) map[string]any {
 	for _, scope := range scopes {
 		switch scope {
 		case "profile":
-			m["nickname"] = a.Nick
-			m["preferred_username"] = a.Nick
+			m["nickname"] = a.Nickname
+			m["preferred_username"] = a.Nickname
 		case "email":
 			if a.Email != "" {
 				m["email"] = a.Email
@@ -30,7 +30,7 @@ func claims(a accounts.Account, scopes []string) map[string]any {
 			m["identity"] = a.Identity
 		case "enrollment":
 			if a.Identity == "student" {
-				m["roster_status"] = a.Enrollment
+				m["roster_status"] = a.RosterStatus
 			}
 		case "education":
 			if a.Identity == "student" {
@@ -42,7 +42,7 @@ func claims(a accounts.Account, scopes []string) map[string]any {
 				m["student_id"] = a.StudentID
 			}
 		case "real_name":
-			m["name"] = a.Name
+			m["name"] = a.RealName
 		}
 	}
 	return m

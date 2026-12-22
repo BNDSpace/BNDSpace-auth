@@ -3,15 +3,15 @@
   <section class="surface">
     <div class="section-title">
       {{template "heading-icon" "user"}}
-      <h2>{{.A.Nick}}</h2>
+      <h2>{{.A.Nickname}}</h2>
       <span class="tag">{{enum .A.Identity}}</span>
     </div>
     <dl class="profile">
-      {{if .A.Name}}<dt>{{tr "name"}}</dt><dd>{{.A.Name}}</dd>{{end}}
+      {{if .A.RealName}}<dt>{{tr "name"}}</dt><dd>{{.A.RealName}}</dd>{{end}}
       {{if .A.Email}}<dt>{{tr "email"}}</dt><dd>{{.A.Email}}</dd>{{end}}
       {{if .A.StudentID}}
         <dt>{{tr "student_id"}}</dt><dd>{{.A.StudentID}}</dd>
-        <dt>{{tr "grade"}}</dt><dd>{{.A.Division}} {{tr "grade.number" .A.Grade}} · {{enum .A.Enrollment}}</dd>
+        <dt>{{tr "grade"}}</dt><dd>{{.A.Division}} {{tr "grade.number" .A.Grade}} · {{enum .A.RosterStatus}}</dd>
       {{end}}
     </dl>
     {{if and (eq .A.Identity "student") (not .A.StudentID)}}

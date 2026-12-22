@@ -8,12 +8,17 @@ import (
 )
 
 func TestClaimsAndConsent(t *testing.T) {
-	a := accounts.Account{Role: "dev", Sub: "123", Identity: "student", StudentID: "01234567", Enrollment: "alumni", Name: "真名", Agreed: true, Status: "normal"}
+	a := accounts.Account{Privilege: "dev", Sub: "123", Identity: "student", StudentID: "01234567", RosterStatus: "alumni", RealName: "真名", Agreed: true, Status: "normal"}
 	if !a.Manager() {
 		t.Fatal("alumni dev should retain privileges")
 	}
 	info := claims(a, []string{"enrollment"})
 	if len(info) != 2 || info["roster_status"] != "alumni" {
+		t.Fatal(info)
+	}
+	a.Nickname = "student"
+	info = claims(a, []string{"profile", "real_name", "enrollment", "privilege"})
+	if len(info) != 5 || info["name"] != a.RealName || info["nickname"] != a.Nickname || info["preferred_username"] != a.Nickname || info["roster_status"] != a.RosterStatus {
 		t.Fatal(info)
 	}
 	a.StudentID = ""
