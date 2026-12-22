@@ -4,7 +4,7 @@
 
 ## 代码结构
 
-HTTP 和运维 CLI 共用一个 Go 程序。[启动入口](cmd/bndspace-auth/main.go) 选择运行模式，[app](internal/app/app.go) 负责装配依赖、运行撤销重试和定期清理。
+HTTP 和运维 CLI 共用一个 Go 程序。[启动入口](cmd/bndspace-auth/main.go) 先[解析命令](cmd/bndspace-auth/cli.go)，再按需初始化依赖。[serve.go](cmd/bndspace-auth/serve.go) 管理 HTTP 服务，[operator.go](cmd/bndspace-auth/operator.go) 处理运维输入，[app](internal/app/app.go) 负责装配业务模块、运行撤销重试和定期清理。
 
 | 要修改的行为 | 从这里开始 |
 | --- | --- |
@@ -45,6 +45,12 @@ make LOCAL_DEPS=1 test
 4. 在 [接入应用](http://localhost:8787/admin/clients) 创建 OIDC 客户端，登记精确回调地址并逐项勾选权限。机密客户端密钥只显示一次。
 
 本地统一使用 `http://localhost:8787`，以匹配 Origin、Cookie 和 issuer。登录、注册、找回密码以及发送验证码时，浏览器通过同源 Worker 完成 ALTCHA，需启用 JavaScript 和 Web Crypto。默认 SMTP 仅投递到本地 Mailpit。使用 `make down` 停止开发栈并保留数据库。
+
+### 命令行
+
+直接运行 `bndspace-auth` 等同于 `bndspace-auth serve`。用 `bndspace-auth --help` 列出全部命令，用 `bndspace-auth grant-dev --help` 或 `bndspace-auth help grant-dev` 查看单条命令的说明。查看帮助无需配置环境变量或连接数据库。
+
+运维命令通过交互提示收集输入。未知命令或多余参数会在连接数据库前退出，退出码为 `2`。执行失败时退出码为 `1`，成功或查看帮助时为 `0`。
 
 ## 账号规则
 
