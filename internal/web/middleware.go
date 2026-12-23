@@ -29,6 +29,12 @@ func setCookie(c *echo.Context, name, raw string, maxAge int) {
 	c.SetCookie(&http.Cookie{Name: name, Value: raw, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
 }
 
+// Browsers apply form-action to every redirect that follows a form, so a page
+// that continues an app's sign-in must also allow that app's origin.
+func contentPolicy(origins []string) string {
+	return strings.Join(append([]string{"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}, origins...), " ")
+}
+
 func sessionKey(c *echo.Context) string { return accounts.Digest(cookie(c, cookieName)) }
 
 func (w *web) protect(next echo.HandlerFunc) echo.HandlerFunc {
@@ -47,7 +53,7 @@ func (w *web) protect(next echo.HandlerFunc) echo.HandlerFunc {
 		c.Response().Header().Set("Vary", "Accept-Language, Cookie")
 		h := c.Response().Header()
 		h.Set("Cache-Control", "no-store")
-		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("Content-Security-Policy", contentPolicy(nil))
 		// Native form submissions need Origin. Keep paths and query strings out of Referer.
 		h.Set("Referrer-Policy", "strict-origin")
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -118,7 +124,7 @@ func signedIn(next echo.HandlerFunc) echo.HandlerFunc {
 func (w *web) requireAgreements(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		if !current(c).Agreed {
-			return w.render(c, http.StatusOK, "agreements", page{"Challenge": fields(c)("login_challenge")})
+			return w.renderBeforeSSO(c, http.StatusOK, "agreements", page{})
 		}
 		return next(c)
 	}

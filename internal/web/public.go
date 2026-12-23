@@ -54,7 +54,7 @@ func (w *web) login(c *echo.Context) error {
 	ctx, key, a := c.Request().Context(), sessionKey(c), current(c)
 	post, f := c.Request().Method == "POST", fields(c)
 	challenge := f("login_challenge")
-	v := page{"Challenge": challenge}
+	v := page{}
 
 	if post {
 		if err := w.Auth.Proof(ctx, f("proof")); err != nil {
@@ -64,7 +64,7 @@ func (w *web) login(c *echo.Context) error {
 		if err == problem.BadLogin {
 			v["Message"] = problem.Message(i18n.From(ctx), err)
 			v["Login"] = f("login")
-			return w.render(c, 400, "login", v)
+			return w.renderBeforeSSO(c, 400, "login", v)
 		}
 		if err != nil {
 			return err
@@ -74,6 +74,7 @@ func (w *web) login(c *echo.Context) error {
 			return redirect(c, "/account")
 		}
 		key = accounts.Digest(raw)
+		c.Set("csrf", w.Auth.CSRF(cookie(c, "__Host-csrf"), key))
 		if a, err = w.Accounts.Session(ctx, key); err != nil {
 			return err
 		}
@@ -82,16 +83,16 @@ func (w *web) login(c *echo.Context) error {
 		if !a.Eligible() {
 			return redirect(c, "/account?login_challenge="+url.QueryEscape(challenge))
 		}
-		next, err := w.OAuth.SSO(ctx, key, challenge, post)
+		next, origins, err := w.OAuth.SSO(ctx, key, challenge, post)
 		if err == nil {
 			return redirect(c, next)
 		}
 		if err != problem.Reauth {
 			return err
 		}
+		return w.renderForm(c, 200, "login", page{"Challenge": challenge}, origins)
 	}
-	return w.render(c, 200, "login", v)
-
+	return w.renderBeforeSSO(c, 200, "login", v)
 }
 
 func (w *web) signup(c *echo.Context) error {

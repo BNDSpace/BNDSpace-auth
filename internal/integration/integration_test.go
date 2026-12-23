@@ -12,10 +12,12 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +25,7 @@ import (
 	"bndspace-auth/internal/admin"
 	"bndspace-auth/internal/app"
 	"bndspace-auth/internal/auth"
+	"bndspace-auth/internal/i18n"
 	"bndspace-auth/internal/oauth"
 	"bndspace-auth/internal/problem"
 	"bndspace-auth/internal/roster"
@@ -143,7 +146,8 @@ func TestOIDC(t *testing.T) {
 	ctx := t.Context()
 	student := roster.Entry{StudentID: "00123456", RealName: "小北", Label: "初二", RosterStatus: "current"}
 	check(t, s.Roster.Edit(ctx, accounts.Digest(raw), student, 0))
-	dev, key := invite(t, s, "", "student", "dev")
+	dev, session := inviteSession(t, s, "", "student", "dev")
+	key := accounts.Digest(session)
 	c := oauth.ClientConfig{ID: "test_" + accounts.Random()[:12], Name: "测试客户端", Public: true, Redirects: []string{"https://app.example.org/cb"}, Scopes: []string{"openid", "profile", "real_name", "offline_access"}, Enabled: true, Trusted: true}
 	_, err := s.OAuth.SaveClient(ctx, key, c, false)
 	check(t, err)
@@ -185,6 +189,22 @@ func TestOIDC(t *testing.T) {
 		ID      string `json:"id_token"`
 	}
 	handler := web.New(s.App)
+	// Chromium blocks the final redirect unless the page that held the form
+	// allows the application's origin.
+	get := func(path, session string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", path, nil)
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	assertFormAllowsCallback := func(path, session string) {
+		t.Helper()
+		rec := get(path, session)
+		if policy := rec.Header().Get("Content-Security-Policy"); rec.Code != 200 || !strings.HasSuffix(policy, "form-action 'self' https://app.example.org") {
+			t.Fatalf("%s: status %d, policy %q", path, rec.Code, policy)
+		}
+	}
 	exchange := func(f url.Values, want int) tokens {
 		t.Helper()
 		f.Set("client_id", c.ID)
@@ -201,16 +221,22 @@ func TestOIDC(t *testing.T) {
 		check(t, json.Unmarshal(rec.Body.Bytes(), &out))
 		return out
 	}
+	start := func(scope, prompt string) (login, verifier string) {
+		t.Helper()
+		verifier = accounts.Random()
+		sum := sha256.Sum256([]byte(verifier))
+		q := url.Values{"client_id": {c.ID}, "response_type": {"code"}, "scope": {scope}, "redirect_uri": c.Redirects,
+			"state": {accounts.Random()}, "nonce": {accounts.Random()}, "prompt": {prompt}, "code_challenge_method": {"S256"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}}
+		return param(follow("/oauth2/auth?"+q.Encode()), "login_challenge"), verifier
+	}
 	authorize := func() tokens {
 		t.Helper()
-		verifier := accounts.Random()
-		sum := sha256.Sum256([]byte(verifier))
-		q := url.Values{"client_id": {c.ID}, "response_type": {"code"}, "scope": {strings.Join(c.Scopes, " ")}, "redirect_uri": c.Redirects,
-			"state": {accounts.Random()}, "nonce": {accounts.Random()}, "prompt": {"consent"}, "code_challenge_method": {"S256"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}}
-		login := param(follow("/oauth2/auth?"+q.Encode()), "login_challenge")
-		next, err := s.OAuth.SSO(ctx, key, login, false)
+		login, verifier := start(strings.Join(c.Scopes, " "), "consent")
+		assertFormAllowsCallback("/login?login_challenge="+url.QueryEscape(login), "")
+		next, _, err := s.OAuth.SSO(ctx, key, login, false)
 		check(t, err)
 		code := param(follow(next), "consent_challenge")
+		assertFormAllowsCallback("/consent?consent_challenge="+url.QueryEscape(code), session)
 		v, _, err := s.OAuth.Consent(ctx, key, code, "")
 		check(t, err)
 		if !v.Ask {
@@ -221,6 +247,133 @@ func TestOIDC(t *testing.T) {
 		authCode := param(follow(next), "code")
 		return exchange(url.Values{"code": {authCode}, "code_verifier": {verifier}, "grant_type": {"authorization_code"}, "redirect_uri": c.Redirects}, 200)
 	}
+
+	// An outage must not leave a form whose policy blocks the application once
+	// Hydra recovers. Consent is skipped, so no later page can correct it.
+	hydraAdmin := s.config.Hydra.Admin
+	target, err := url.Parse(hydraAdmin)
+	check(t, err)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	var reads atomic.Int64
+	var down, acceptDown atomic.Bool
+	down.Store(true)
+	flaky := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/requests/login") {
+			reads.Add(1)
+			if down.Load() {
+				w.WriteHeader(503)
+				return
+			}
+		}
+		if r.Method == "PUT" && acceptDown.Load() {
+			w.WriteHeader(503)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	defer flaky.Close()
+	defer func() { s.config.Hydra.Admin = hydraAdmin }()
+	s.config.Hydra.Admin = flaky.URL
+	login, _ := start("openid", "")
+	path := "/login?login_challenge=" + url.QueryEscape(login)
+	for _, session := range []string{"", session} {
+		failed := get(path, session)
+		body := failed.Body.String()
+		if failed.Code != 503 || strings.Contains(body, `action="/login"`) || !strings.Contains(body, `href="`+s.Origin+path+`"`) {
+			t.Fatalf("outage: status %d, want a retry link and no form", failed.Code)
+		}
+		// This page keeps form-action 'self', so none of its forms may resume sign-in.
+		if strings.Contains(body, `name="next"`) || strings.Contains(body, `value="`+path+`"`) {
+			t.Fatal("a form on the outage page resumes sign-in")
+		}
+	}
+	down.Store(false)
+	assertFormAllowsCallback(path, "")
+	next, _, err := s.OAuth.SSO(ctx, key, login, true)
+	check(t, err)
+	view, next, err := s.OAuth.Consent(ctx, key, param(follow(next), "consent_challenge"), "")
+	check(t, err)
+	if back := follow(next); view.Ask || !strings.HasPrefix(back, c.Redirects[0]+"?") {
+		t.Fatalf("ask %v, returned to %s", view.Ask, back)
+	}
+	login, _ = start("openid", "login")
+	reads.Store(0)
+	assertFormAllowsCallback("/login?login_challenge="+url.QueryEscape(login), session)
+	if n := reads.Load(); n != 1 {
+		t.Fatalf("reauthentication read the challenge %d times", n)
+	}
+
+	// With prompt=login, a failed acceptance ties the challenge to a session that
+	// the next password entry replaces. Only a new authorization can finish.
+	devJar := browser.Jar
+	browser.Jar, _ = cookiejar.New(nil)
+	signIn := func(login, session string) *httptest.ResponseRecorder {
+		t.Helper()
+		form := url.Values{"csrf": {s.Auth.CSRF("csrf-cookie", accounts.Digest(session))}, "proof": {proofFor(t, s)},
+			"login": {"Operator"}, "password": {s.password}, "login_challenge": {login}}
+		req := httptest.NewRequest("POST", "/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", s.Origin)
+		req.AddCookie(&http.Cookie{Name: "__Host-csrf", Value: "csrf-cookie"})
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	newSession := func(rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		for _, cookie := range rec.Result().Cookies() {
+			if cookie.Name == sessionCookieName {
+				return cookie.Value
+			}
+		}
+		t.Fatal("sign-in did not set a session")
+		return ""
+	}
+	assertRestart := func(rec *httptest.ResponseRecorder, login string) {
+		t.Helper()
+		body := rec.Body.String()
+		if rec.Code != 503 || !strings.Contains(body, i18n.Pick("", "").Text("errors.oauth")) || strings.Contains(body, url.QueryEscape(login)) || strings.Contains(body, `action="/login"`) {
+			t.Fatalf("status %d, want directions back to the application and no way to reuse the challenge", rec.Code)
+		}
+	}
+	login, _ = start("openid", "login")
+	acceptDown.Store(true)
+	rejected := signIn(login, raw)
+	assertRestart(rejected, login)
+	// Sign out on this page must work with the session that was just created.
+	if csrf := s.Auth.CSRF("csrf-cookie", accounts.Digest(newSession(rejected))); !strings.Contains(rejected.Body.String(), `name="csrf" value="`+csrf+`"`) {
+		t.Fatal("the restart page has a CSRF token for the previous session")
+	}
+	acceptDown.Store(false)
+	assertRestart(signIn(login, ""), login)
+
+	login, _ = start("openid", "login")
+	accepted := signIn(login, "")
+	if accepted.Code != 303 {
+		t.Fatalf("restarted sign-in: status %d", accepted.Code)
+	}
+	_, next, err = s.OAuth.Consent(ctx, accounts.Digest(newSession(accepted)), param(follow(accepted.Header().Get("Location")), "consent_challenge"), "")
+	check(t, err)
+	if back := follow(next); !strings.HasPrefix(back, c.Redirects[0]+"?") {
+		t.Fatalf("restarted sign-in returned to %s", back)
+	}
+
+	// Without prompt=login, the retry reuses the session, so it still finishes.
+	browser.Jar, _ = cookiejar.New(nil)
+	login, _ = start("openid", "")
+	path = "/login?login_challenge=" + url.QueryEscape(login)
+	acceptDown.Store(true)
+	if failed := get(path, session); failed.Code != 503 || !strings.Contains(failed.Body.String(), `href="`+s.Origin+path+`"`) {
+		t.Fatalf("acceptance outage: status %d, want a retry link", failed.Code)
+	}
+	acceptDown.Store(false)
+	if retried := get(path, session); retried.Code != 303 {
+		t.Fatalf("retried acceptance: status %d", retried.Code)
+	}
+	browser.Jar = devJar
+	s.config.Hydra.Admin = hydraAdmin
+
 	first := authorize()
 	if first.ID == "" || first.Access == "" || first.Refresh == "" {
 		t.Fatal("missing token")

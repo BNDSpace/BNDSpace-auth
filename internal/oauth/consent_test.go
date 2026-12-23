@@ -1,10 +1,12 @@
 package oauth
 
 import (
+	"net/url"
 	"slices"
 	"testing"
 
 	"bndspace-auth/internal/accounts"
+	"bndspace-auth/internal/oauth/hydra"
 )
 
 func TestClaimsAndConsent(t *testing.T) {
@@ -37,5 +39,24 @@ func TestClaimsAndConsent(t *testing.T) {
 	g := Grant{Approved: offline, OfflineApproved: offline}
 	if needsConsent(false, g, offline, nil) || !needsConsent(true, g, append(offline, "email"), nil) || !needsConsent(true, g, offline, []string{"consent"}) {
 		t.Fatal("reconsent")
+	}
+}
+
+func TestReturnOrigins(t *testing.T) {
+	for _, tt := range []struct {
+		requested string
+		want      []string
+	}{
+		{"https://app.example.org/cb?x=1", []string{"https://app.example.org"}},
+		{"http://127.0.0.1:49152/cb", []string{"http://127.0.0.1:49152"}},
+		{"https://b.example.org:8443/", []string{"https://b.example.org:8443"}},
+		{"", nil},
+		{"https://app.example.org;script-src/cb", nil},
+		{"javascript:alert(1)", nil},
+	} {
+		c := hydra.Challenge{URL: "https://auth.example.org/oauth2/auth?" + url.Values{"redirect_uri": {tt.requested}}.Encode()}
+		if got := returnOrigins(c); !slices.Equal(got, tt.want) {
+			t.Errorf("%q: got %v", tt.requested, got)
+		}
 	}
 }

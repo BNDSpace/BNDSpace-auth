@@ -24,6 +24,13 @@ import (
 
 func invite(t *testing.T, s *testApp, key, identity, role string) (accounts.Account, string) {
 	t.Helper()
+	a, raw := inviteSession(t, s, key, identity, role)
+	return a, accounts.Digest(raw)
+}
+
+// inviteSession returns the raw session for tests that need its cookie.
+func inviteSession(t *testing.T, s *testApp, key, identity, role string) (accounts.Account, string) {
+	t.Helper()
 	ctx := t.Context()
 	var token string
 	s.Send = func(to, body string) error { _, token, _ = strings.Cut(body, "?token="); return nil }
@@ -51,7 +58,7 @@ func invite(t *testing.T, s *testApp, key, identity, role string) (accounts.Acco
 	if a.Sub != id || a.Identity != identity || a.Privilege != role {
 		t.Fatal("incorrect activation")
 	}
-	return a, accounts.Digest(raw)
+	return a, raw
 }
 
 func TestRosterAndRoles(t *testing.T) {
@@ -462,6 +469,16 @@ func TestAccountRoutes(t *testing.T) {
 	}
 	for _, path := range []string{"/account", "/consent"} {
 		redirect(send(path, "", nil), "/login")
+	}
+	// If Hydra fails after the password is accepted, the retry keeps the challenge.
+	hydraAdmin := s.config.Hydra.Admin
+	offline := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
+	defer offline.Close()
+	s.config.Hydra.Admin = offline.URL
+	failed := send("/login", "", url.Values{"proof": {proofFor(t, s)}, "login": {"Operator"}, "password": {s.password}, "login_challenge": {"abc"}})
+	s.config.Hydra.Admin = hydraAdmin
+	if failed.Code != 503 || !strings.Contains(failed.Body.String(), `href="`+s.Origin+`/login?login_challenge=abc"`) {
+		t.Fatalf("sign-in outage: status %d, want a retry link", failed.Code)
 	}
 	_, err := s.owner.Exec(ctx, "DELETE FROM agreements WHERE account_id=$1", dev.Sub)
 	check(t, err)

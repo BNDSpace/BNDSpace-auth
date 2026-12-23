@@ -55,7 +55,7 @@ func TestHydraDecisionsRecheckLocalState(t *testing.T) {
 		done := make(chan result, 1)
 		go func() {
 			if login {
-				next, err := s.OAuth.SSO(ctx, key, "login", true)
+				next, _, err := s.OAuth.SSO(ctx, key, "login", true)
 				done <- result{next, err}
 				return
 			}
