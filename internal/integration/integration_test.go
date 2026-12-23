@@ -12,10 +12,12 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -143,13 +145,10 @@ func TestOIDC(t *testing.T) {
 	ctx := t.Context()
 	student := roster.Entry{StudentID: "00123456", RealName: "小北", Label: "初二", RosterStatus: "current"}
 	check(t, s.Roster.Edit(ctx, accounts.Digest(raw), student, 0))
-	dev, _ := invite(t, s, "", "student", "dev")
-	session := accounts.Random()
+	dev, session := inviteSession(t, s, "", "student", "dev")
 	key := accounts.Digest(session)
-	_, err := s.DB.Exec(ctx, "INSERT INTO sessions(digest,account_id,expires_at) VALUES ($1,$2,now()+interval '1 hour')", key, dev.Sub)
-	check(t, err)
 	c := oauth.ClientConfig{ID: "test_" + accounts.Random()[:12], Name: "测试客户端", Public: true, Redirects: []string{"https://app.example.org/cb"}, Scopes: []string{"openid", "profile", "real_name", "offline_access"}, Enabled: true, Trusted: true}
-	_, err = s.OAuth.SaveClient(ctx, key, c, false)
+	_, err := s.OAuth.SaveClient(ctx, key, c, false)
 	check(t, err)
 	t.Cleanup(func() { s.config.Hydra.DeleteClient(context.Background(), c.ID) })
 	jar, _ := cookiejar.New(nil)
@@ -191,12 +190,16 @@ func TestOIDC(t *testing.T) {
 	handler := web.New(s.App)
 	// Chromium blocks the final redirect unless the page that held the form
 	// allows the application's origin.
-	returns := func(path, key string) {
-		t.Helper()
+	get := func(path, session string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", path, nil)
-		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: key})
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session})
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	returns := func(path, session string) {
+		t.Helper()
+		rec := get(path, session)
 		if policy := rec.Header().Get("Content-Security-Policy"); rec.Code != 200 || !strings.HasSuffix(policy, "form-action 'self' https://app.example.org") {
 			t.Fatalf("%s: status %d, policy %q", path, rec.Code, policy)
 		}
@@ -217,15 +220,19 @@ func TestOIDC(t *testing.T) {
 		check(t, json.Unmarshal(rec.Body.Bytes(), &out))
 		return out
 	}
+	start := func(scope, prompt string) (login, verifier string) {
+		t.Helper()
+		verifier = accounts.Random()
+		sum := sha256.Sum256([]byte(verifier))
+		q := url.Values{"client_id": {c.ID}, "response_type": {"code"}, "scope": {scope}, "redirect_uri": c.Redirects,
+			"state": {accounts.Random()}, "nonce": {accounts.Random()}, "prompt": {prompt}, "code_challenge_method": {"S256"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}}
+		return param(follow("/oauth2/auth?"+q.Encode()), "login_challenge"), verifier
+	}
 	authorize := func() tokens {
 		t.Helper()
-		verifier := accounts.Random()
-		sum := sha256.Sum256([]byte(verifier))
-		q := url.Values{"client_id": {c.ID}, "response_type": {"code"}, "scope": {strings.Join(c.Scopes, " ")}, "redirect_uri": c.Redirects,
-			"state": {accounts.Random()}, "nonce": {accounts.Random()}, "prompt": {"consent"}, "code_challenge_method": {"S256"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}}
-		login := param(follow("/oauth2/auth?"+q.Encode()), "login_challenge")
+		login, verifier := start(strings.Join(c.Scopes, " "), "consent")
 		returns("/login?login_challenge="+url.QueryEscape(login), "")
-		next, err := s.OAuth.SSO(ctx, key, login, false)
+		next, _, err := s.OAuth.SSO(ctx, key, login, false)
 		check(t, err)
 		code := param(follow(next), "consent_challenge")
 		returns("/consent?consent_challenge="+url.QueryEscape(code), session)
@@ -239,6 +246,52 @@ func TestOIDC(t *testing.T) {
 		authCode := param(follow(next), "code")
 		return exchange(url.Values{"code": {authCode}, "code_verifier": {verifier}, "grant_type": {"authorization_code"}, "redirect_uri": c.Redirects}, 200)
 	}
+
+	// An outage must not leave a form whose policy blocks the application once
+	// Hydra recovers. Consent is skipped, so no later page can correct it.
+	hydraAdmin := s.config.Hydra.Admin
+	target, err := url.Parse(hydraAdmin)
+	check(t, err)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	var reads atomic.Int64
+	var down atomic.Bool
+	down.Store(true)
+	flaky := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/requests/login") {
+			reads.Add(1)
+			if down.Load() {
+				w.WriteHeader(503)
+				return
+			}
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	defer flaky.Close()
+	defer func() { s.config.Hydra.Admin = hydraAdmin }()
+	s.config.Hydra.Admin = flaky.URL
+	login, _ := start("openid", "")
+	path := "/login?login_challenge=" + url.QueryEscape(login)
+	failed := get(path, "")
+	if body := failed.Body.String(); failed.Code != 503 || strings.Contains(body, `action="/login"`) || !strings.Contains(body, `href="`+s.Origin+path+`"`) {
+		t.Fatalf("outage: status %d, want a retry link and no form", failed.Code)
+	}
+	down.Store(false)
+	returns(path, "")
+	next, _, err := s.OAuth.SSO(ctx, key, login, true)
+	check(t, err)
+	view, next, err := s.OAuth.Consent(ctx, key, param(follow(next), "consent_challenge"), "")
+	check(t, err)
+	if back := follow(next); view.Ask || !strings.HasPrefix(back, c.Redirects[0]+"?") {
+		t.Fatalf("ask %v, returned to %s", view.Ask, back)
+	}
+	login, _ = start("openid", "login")
+	reads.Store(0)
+	returns("/login?login_challenge="+url.QueryEscape(login), session)
+	if n := reads.Load(); n != 1 {
+		t.Fatalf("reauthentication read the challenge %d times", n)
+	}
+	s.config.Hydra.Admin = hydraAdmin
+
 	first := authorize()
 	if first.ID == "" || first.Access == "" || first.Refresh == "" {
 		t.Fatal("missing token")

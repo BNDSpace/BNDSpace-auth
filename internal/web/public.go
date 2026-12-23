@@ -64,7 +64,11 @@ func (w *web) login(c *echo.Context) error {
 		if err == problem.BadLogin {
 			v["Message"] = problem.Message(i18n.From(ctx), err)
 			v["Login"] = f("login")
-			return w.render(c, 400, "login", v)
+			origins, err := w.OAuth.LoginReturnOrigins(ctx, challenge)
+			if err != nil {
+				return err
+			}
+			return w.renderForm(c, 400, "login", v, origins)
 		}
 		if err != nil {
 			return err
@@ -82,16 +86,20 @@ func (w *web) login(c *echo.Context) error {
 		if !a.Eligible() {
 			return redirect(c, "/account?login_challenge="+url.QueryEscape(challenge))
 		}
-		next, err := w.OAuth.SSO(ctx, key, challenge, post)
+		next, origins, err := w.OAuth.SSO(ctx, key, challenge, post)
 		if err == nil {
 			return redirect(c, next)
 		}
 		if err != problem.Reauth {
 			return err
 		}
+		return w.renderForm(c, 200, "login", v, origins)
 	}
-	return w.render(c, 200, "login", v)
-
+	origins, err := w.OAuth.LoginReturnOrigins(ctx, challenge)
+	if err != nil {
+		return err
+	}
+	return w.renderForm(c, 200, "login", v, origins)
 }
 
 func (w *web) signup(c *echo.Context) error {

@@ -19,8 +19,8 @@ type Consent struct {
 	Client store.Client
 	Scopes []string
 	Ask    bool
-	// Return lists the origins the browser may be sent to after the decision.
-	Return []string
+	// ReturnOrigins lists where the browser may be sent after the decision.
+	ReturnOrigins []string
 }
 
 // Only a plain ASCII host may reach the CSP header. URL parsing alone would
@@ -30,30 +30,35 @@ var originHost = regexp.MustCompile(`^[a-zA-Z0-9.-]+(:[0-9]+)?$`)
 // returnOrigins names where Hydra can send the browser for this request. It
 // has already matched redirect_uri to the registration, and it lets loopback
 // clients choose a port, so the requested URI is more exact than the list.
+// Hydra cannot finish an OpenID request whose URL lacks redirect_uri.
 func returnOrigins(c hydra.Challenge) []string {
-	uris := c.Client.Redirects
-	if u, err := url.Parse(c.URL); err == nil && u.Query().Get("redirect_uri") != "" {
-		uris = []string{u.Query().Get("redirect_uri")}
-	}
-	var origins []string
-	for _, uri := range uris {
-		u, err := url.Parse(uri)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || !originHost.MatchString(u.Host) {
-			continue
-		}
-		origins = union(origins, []string{u.Scheme + "://" + u.Host})
-	}
-	return origins
-}
-
-// ReturnOrigins is best effort. The page still renders when Hydra is
-// unavailable, and submitting the form reports the failure.
-func (s *Service) ReturnOrigins(ctx context.Context, code string) []string {
-	c, err := s.upstream.Challenge(ctx, "login", code)
+	request, err := url.Parse(c.URL)
 	if err != nil {
 		return nil
 	}
-	return returnOrigins(c)
+	u, err := url.Parse(request.Query().Get("redirect_uri"))
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || !originHost.MatchString(u.Host) {
+		return nil
+	}
+	return []string{u.Scheme + "://" + u.Host}
+}
+
+// LoginReturnOrigins is for forms shown before SSO can run. Without a login
+// challenge, no application is waiting. A failed lookup must stop the page: the
+// browser would keep a policy that blocks the application after Hydra recovers.
+// An expired challenge can never reach the application, so it adds no origin.
+func (s *Service) LoginReturnOrigins(ctx context.Context, loginChallenge string) ([]string, error) {
+	if loginChallenge == "" {
+		return nil, nil
+	}
+	c, err := s.upstream.Challenge(ctx, "login", loginChallenge)
+	if err == problem.Expired {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return returnOrigins(c), nil
 }
 
 func needsConsent(trusted bool, g Grant, scopes, prompt []string) bool {
@@ -151,11 +156,21 @@ func (d decisionState) recheck(ctx context.Context, t *accounts.Change, key stri
 	return nil
 }
 
-func (s *Service) SSO(ctx context.Context, key, code string, fresh bool) (string, error) {
+// SSO returns the next redirect. With problem.Reauth it instead returns the
+// origins that the new login form must allow.
+func (s *Service) SSO(ctx context.Context, key, code string, fresh bool) (string, []string, error) {
 	c, err := s.upstream.Challenge(ctx, "login", code)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
+	next, err := s.acceptLogin(ctx, key, code, c, fresh)
+	if err == problem.Reauth {
+		return "", returnOrigins(c), err
+	}
+	return next, nil, err
+}
+
+func (s *Service) acceptLogin(ctx context.Context, key, code string, c hydra.Challenge, fresh bool) (string, error) {
 	u, err := url.Parse(c.URL)
 	if err != nil {
 		return "", problem.Invalid

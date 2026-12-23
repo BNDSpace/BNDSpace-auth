@@ -124,7 +124,12 @@ func signedIn(next echo.HandlerFunc) echo.HandlerFunc {
 func (w *web) requireAgreements(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		if !current(c).Agreed {
-			return w.render(c, http.StatusOK, "agreements", page{"Challenge": fields(c)("login_challenge")})
+			challenge := fields(c)("login_challenge")
+			origins, err := w.OAuth.LoginReturnOrigins(c.Request().Context(), challenge)
+			if err != nil {
+				return err
+			}
+			return w.renderForm(c, http.StatusOK, "agreements", page{"Challenge": challenge}, origins)
 		}
 		return next(c)
 	}

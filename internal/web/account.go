@@ -14,11 +14,15 @@ func (w *web) account(c *echo.Context) error {
 	if current(c).Eligible() && challenge != "" {
 		return redirect(c, "/login?login_challenge="+url.QueryEscape(challenge))
 	}
+	origins, err := w.OAuth.LoginReturnOrigins(c.Request().Context(), challenge)
+	if err != nil {
+		return err
+	}
 	overview, err := w.Auth.Overview(c.Request().Context(), sessionKey(c))
 	if err != nil {
 		return err
 	}
-	return w.render(c, http.StatusOK, "account", page{"Challenge": challenge, "Grants": overview.Grants, "Sessions": overview.Sessions})
+	return w.renderForm(c, http.StatusOK, "account", page{"Challenge": challenge, "Grants": overview.Grants, "Sessions": overview.Sessions}, origins)
 }
 
 func returnToAccount(c *echo.Context) error {

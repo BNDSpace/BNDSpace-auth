@@ -54,7 +54,7 @@ func New(s *app.App) http.Handler {
 		}
 		status := echo.StatusCode(err)
 		locale := i18n.From(c.Request().Context())
-		msg := problem.Message(locale, err)
+		msg, retry := problem.Message(locale, err), ""
 		switch {
 		case status != 0:
 			msg = locale.Text("errors.invalidRequest")
@@ -67,6 +67,11 @@ func New(s *app.App) http.Handler {
 			status = 429
 		case problem.Classify(err) == problem.Unavailable:
 			status = 503
+			if c.Request().Method == http.MethodGet {
+				retry = s.Origin + c.Request().URL.RequestURI()
+			} else if challenge := c.Request().PostForm.Get("login_challenge"); challenge != "" {
+				retry = s.Origin + "/login?login_challenge=" + url.QueryEscape(challenge)
+			}
 			slog.Warn("Request failed", "route", c.Path(), "type", fmt.Sprintf("%T", err))
 		default:
 			status = http.StatusBadRequest
@@ -79,7 +84,7 @@ func New(s *app.App) http.Handler {
 			c.JSON(status, page{"message": msg})
 			return
 		}
-		if err = w.render(c, status, "error", page{"Message": msg}); err != nil {
+		if err = w.render(c, status, "error", page{"Message": msg, "Retry": retry}); err != nil {
 			c.String(500, locale.Text("errors.render"))
 		}
 	}
@@ -150,6 +155,11 @@ func New(s *app.App) http.Handler {
 }
 
 func (w *web) render(c *echo.Context, status int, name string, v page) error {
+	return w.renderForm(c, status, name, v, nil)
+}
+
+// renderForm renders a page whose form may lead to the given origins.
+func (w *web) renderForm(c *echo.Context, status int, name string, v page, returnOrigins []string) error {
 	if v == nil {
 		v = page{}
 	}
@@ -164,11 +174,7 @@ func (w *web) render(c *echo.Context, status int, name string, v page) error {
 	}
 	v["Privacy"] = accounts.PrivacyVersion
 	v["Terms"] = accounts.TermsVersion
-	origins, _ := v["Return"].([]string)
-	if challenge, _ := v["Challenge"].(string); challenge != "" {
-		origins = w.OAuth.ReturnOrigins(c.Request().Context(), challenge)
-	}
-	c.Response().Header().Set("Content-Security-Policy", contentPolicy(origins))
+	c.Response().Header().Set("Content-Security-Policy", contentPolicy(returnOrigins))
 	var b bytes.Buffer
 	if err := w.pages[locale].ExecuteTemplate(&b, "layout", v); err != nil {
 		slog.Error("Failed to render page", "template", name, "error", err)

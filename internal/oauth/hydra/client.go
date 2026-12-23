@@ -81,8 +81,7 @@ func (h Client) Inspect(ctx context.Context, token string) (Token, error) {
 
 type Challenge struct {
 	Client struct {
-		ID        string   `json:"client_id"`
-		Redirects []string `json:"redirect_uris"`
+		ID string `json:"client_id"`
 	}
 	Subject      string
 	Skip         bool
@@ -97,6 +96,12 @@ func (h Client) Challenge(ctx context.Context, kind, code string) (c Challenge, 
 		return c, problem.Invalid
 	}
 	err = h.call(ctx, "GET", "oauth2/auth/requests/"+kind+"?"+kind+"_challenge="+url.QueryEscape(code), nil, &c)
+	// Hydra reports expired, unknown and used challenges with these codes.
+	// Retrying cannot help, unlike an outage.
+	switch err {
+	case upstreamError(http.StatusUnauthorized), upstreamError(http.StatusNotFound), upstreamError(http.StatusGone):
+		err = problem.Expired
+	}
 	return
 }
 

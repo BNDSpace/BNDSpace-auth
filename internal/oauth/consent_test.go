@@ -45,19 +45,18 @@ func TestClaimsAndConsent(t *testing.T) {
 func TestReturnOrigins(t *testing.T) {
 	for _, tt := range []struct {
 		requested string
-		redirects []string
 		want      []string
 	}{
-		{"https://app.example.org/cb?x=1", []string{"https://other.example.org/cb"}, []string{"https://app.example.org"}},
-		{"http://127.0.0.1:49152/cb", []string{"http://127.0.0.1/cb"}, []string{"http://127.0.0.1:49152"}},
-		{"", []string{"https://a.example.org/1", "https://a.example.org/2", "https://b.example.org:8443/"}, []string{"https://a.example.org", "https://b.example.org:8443"}},
-		{"https://app.example.org;script-src/cb", nil, nil},
-		{"javascript:alert(1)", nil, nil},
+		{"https://app.example.org/cb?x=1", []string{"https://app.example.org"}},
+		{"http://127.0.0.1:49152/cb", []string{"http://127.0.0.1:49152"}},
+		{"https://b.example.org:8443/", []string{"https://b.example.org:8443"}},
+		{"", nil},
+		{"https://app.example.org;script-src/cb", nil},
+		{"javascript:alert(1)", nil},
 	} {
 		c := hydra.Challenge{URL: "https://auth.example.org/oauth2/auth?" + url.Values{"redirect_uri": {tt.requested}}.Encode()}
-		c.Client.Redirects = tt.redirects
 		if got := returnOrigins(c); !slices.Equal(got, tt.want) {
-			t.Errorf("%q %v: got %v", tt.requested, tt.redirects, got)
+			t.Errorf("%q: got %v", tt.requested, got)
 		}
 	}
 }
