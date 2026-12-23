@@ -9,10 +9,12 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"bndspace-auth/internal/accounts"
 	"bndspace-auth/internal/admin"
 	"bndspace-auth/internal/auth"
+	"bndspace-auth/internal/i18n"
 	"bndspace-auth/internal/problem"
 	"bndspace-auth/internal/roster"
 	"bndspace-auth/internal/store"
@@ -306,14 +308,44 @@ func TestWebSignup(t *testing.T) {
 	}
 	pass := accounts.Random()
 	form := url.Values{"age": {"yes"}, "terms": {accounts.TermsVersion}, "privacy": {accounts.PrivacyVersion}, "student_id": {"00000010"}, "name": {"小北"}, "nickname": {"testUser"}, "password": {pass}, "email": {email}, "code": {code}}
-	if r := post("/register", form); r.Code != 303 {
-		t.Fatalf("register %d", r.Code)
+	form.Set("login_challenge", "app+request")
+	if r := post("/register", form); r.Code != 303 || r.Header().Get("Location") != "/login?login_challenge=app%2Brequest" {
+		t.Fatalf("register %d %s", r.Code, r.Header().Get("Location"))
+	}
+	for _, path := range []string{"/login", "/register", "/recover"} {
+		r := httptest.NewRequest("GET", path+"?login_challenge=a%2Bb%26c", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		page := rec.Body.String()
+		links := regexp.MustCompile(`class="card-links">[\s\S]*?</(?:div|p)>\s`).FindString(page)
+		if !strings.Contains(page, `name="login_challenge" value="a&#43;b&amp;c"`) || !strings.Contains(links, "?login_challenge=a%2bb%26c") {
+			t.Fatalf("%s lost the application's sign-in request", path)
+		}
 	}
 	retry := post("/login", url.Values{"login": {"testUser"}, "password": {"not-the-password"}, "login_challenge": {"app-request"}})
 	body := retry.Body.String()
 	if retry.Code != 400 || !strings.Contains(body, `role="alert"`) || !strings.Contains(body, `value="testUser"`) ||
 		!strings.Contains(body, `name="login_challenge" value="app-request"`) || strings.Contains(body, "not-the-password") {
 		t.Fatal("login retry should preserve only the identifier and SSO challenge")
+	}
+	recovery := make(chan string, 1)
+	s.Send = func(to, body string) error { recovery <- regexp.MustCompile("[0-9]{6}").FindString(body); return nil }
+	check(t, s.config.Redis.Del(ctx, "auth:quota:"+s.mac("resend:"+strings.ToLower(email))).Err())
+	if r := post("/code", url.Values{"email": {email}, "purpose": {"recover"}}); r.Code != 200 {
+		t.Fatalf("recovery code %d", r.Code)
+	}
+	select {
+	case code = <-recovery:
+	case <-time.After(10 * time.Second):
+		t.Fatal("recovery mail was not sent")
+	}
+	pass = accounts.Random()
+	if r := post("/recover", url.Values{"email": {email}, "code": {code}, "password": {pass}, "login_challenge": {"app+request"}}); r.Header().Get("Location") != "/login?login_challenge=app%2Brequest" {
+		t.Fatalf("recovery lost the sign-in request: %d %s", r.Code, r.Header().Get("Location"))
+	}
+	waitForHydra(t, s)
+	if r := post("/login", url.Values{"login": {email}, "password": {pass}, "login_challenge": {"unknown"}}); r.Code != 400 || !strings.Contains(r.Body.String(), i18n.Default.Text("errors.signinExpired")) {
+		t.Fatalf("expired sign-in request: %d", r.Code)
 	}
 	r := post("/login", url.Values{"login": {email}, "password": {pass}})
 	if r.Code != 303 || r.Result().Cookies()[0].Name != sessionCookieName {

@@ -23,6 +23,15 @@ func accepted(f func(string) string) bool {
 	return accounts.Accepted(f("age"), f("privacy"), f("terms"))
 }
 
+// Keep an application's sign-in request while the visitor registers or
+// recovers a password, so the next sign-in returns to that application.
+func returnToLogin(c *echo.Context) error {
+	if challenge := fields(c)("login_challenge"); challenge != "" {
+		return redirect(c, "/login?login_challenge="+url.QueryEscape(challenge))
+	}
+	return redirect(c, "/login")
+}
+
 func (w *web) home(c *echo.Context) error {
 	if current(c).Sub == "" {
 		return redirect(c, "/login")
@@ -97,7 +106,7 @@ func (w *web) login(c *echo.Context) error {
 func (w *web) signup(c *echo.Context) error {
 	ctx, f := c.Request().Context(), fields(c)
 	token := ""
-	v := page{"Identity": "student"}
+	v := page{"Identity": "student", "Challenge": f("login_challenge")}
 	if c.Path() == "/invite" {
 		token = f("token")
 		info, err := w.Auth.Invitation(ctx, token)
@@ -116,7 +125,7 @@ func (w *web) signup(c *echo.Context) error {
 		if err != nil {
 			return err
 		}
-		return redirect(c, "/login")
+		return returnToLogin(c)
 	}
 	return w.render(c, 200, "register", v)
 }
@@ -137,7 +146,7 @@ func (w *web) reset(c *echo.Context) error {
 		if err := w.Auth.Reset(ctx, token, f("email"), f("code"), f("password")); err != nil {
 			return err
 		}
-		return redirect(c, "/login")
+		return returnToLogin(c)
 	}
-	return w.render(c, 200, "reset", page{"Token": token})
+	return w.render(c, 200, "reset", page{"Token": token, "Challenge": f("login_challenge")})
 }

@@ -1,5 +1,6 @@
 {{define "csrf"}}<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
 {{define "challenge"}}<input type="hidden" name="login_challenge" value="{{.Challenge}}">{{end}}
+{{define "resume"}}{{if .Challenge}}?login_challenge={{.Challenge}}{{end}}{{end}}
 {{define "check"}}<label class="tick"><input type="checkbox" name="confirm" value="yes" required><span>{{tr "confirm"}}</span></label>{{end}}
 {{define "confirm"}}{{template "check" .}}<button>{{tr "save"}}</button>{{end}}
 

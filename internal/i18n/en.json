@@ -206,6 +206,7 @@
   "errors.clientType": "The client type cannot be changed.",
   "errors.revoking": "Previous sessions are being revoked. Try again later.",
   "errors.reauth": "Sign in again to continue.",
+  "errors.signinExpired": "This sign-in request has expired. Return to the application and sign in again.",
   "errors.duplicate": "Username, email or student ID already in use.",
   "errors.service": "Service temporarily unavailable. Try again later.",
   "errors.render": "Unable to display the page.",
