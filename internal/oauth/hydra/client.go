@@ -81,7 +81,8 @@ func (h Client) Inspect(ctx context.Context, token string) (Token, error) {
 
 type Challenge struct {
 	Client struct {
-		ID string `json:"client_id"`
+		ID        string   `json:"client_id"`
+		Redirects []string `json:"redirect_uris"`
 	}
 	Subject      string
 	Skip         bool

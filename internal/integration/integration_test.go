@@ -143,9 +143,13 @@ func TestOIDC(t *testing.T) {
 	ctx := t.Context()
 	student := roster.Entry{StudentID: "00123456", RealName: "小北", Label: "初二", RosterStatus: "current"}
 	check(t, s.Roster.Edit(ctx, accounts.Digest(raw), student, 0))
-	dev, key := invite(t, s, "", "student", "dev")
+	dev, _ := invite(t, s, "", "student", "dev")
+	session := accounts.Random()
+	key := accounts.Digest(session)
+	_, err := s.DB.Exec(ctx, "INSERT INTO sessions(digest,account_id,expires_at) VALUES ($1,$2,now()+interval '1 hour')", key, dev.Sub)
+	check(t, err)
 	c := oauth.ClientConfig{ID: "test_" + accounts.Random()[:12], Name: "测试客户端", Public: true, Redirects: []string{"https://app.example.org/cb"}, Scopes: []string{"openid", "profile", "real_name", "offline_access"}, Enabled: true, Trusted: true}
-	_, err := s.OAuth.SaveClient(ctx, key, c, false)
+	_, err = s.OAuth.SaveClient(ctx, key, c, false)
 	check(t, err)
 	t.Cleanup(func() { s.config.Hydra.DeleteClient(context.Background(), c.ID) })
 	jar, _ := cookiejar.New(nil)
@@ -185,6 +189,18 @@ func TestOIDC(t *testing.T) {
 		ID      string `json:"id_token"`
 	}
 	handler := web.New(s.App)
+	// Chromium blocks the final redirect unless the page that held the form
+	// allows the application's origin.
+	returns := func(path, key string) {
+		t.Helper()
+		req := httptest.NewRequest("GET", path, nil)
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: key})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if policy := rec.Header().Get("Content-Security-Policy"); rec.Code != 200 || !strings.HasSuffix(policy, "form-action 'self' https://app.example.org") {
+			t.Fatalf("%s: status %d, policy %q", path, rec.Code, policy)
+		}
+	}
 	exchange := func(f url.Values, want int) tokens {
 		t.Helper()
 		f.Set("client_id", c.ID)
@@ -208,9 +224,11 @@ func TestOIDC(t *testing.T) {
 		q := url.Values{"client_id": {c.ID}, "response_type": {"code"}, "scope": {strings.Join(c.Scopes, " ")}, "redirect_uri": c.Redirects,
 			"state": {accounts.Random()}, "nonce": {accounts.Random()}, "prompt": {"consent"}, "code_challenge_method": {"S256"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}}
 		login := param(follow("/oauth2/auth?"+q.Encode()), "login_challenge")
+		returns("/login?login_challenge="+url.QueryEscape(login), "")
 		next, err := s.OAuth.SSO(ctx, key, login, false)
 		check(t, err)
 		code := param(follow(next), "consent_challenge")
+		returns("/consent?consent_challenge="+url.QueryEscape(code), session)
 		v, _, err := s.OAuth.Consent(ctx, key, code, "")
 		check(t, err)
 		if !v.Ask {

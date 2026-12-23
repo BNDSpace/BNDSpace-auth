@@ -164,6 +164,11 @@ func (w *web) render(c *echo.Context, status int, name string, v page) error {
 	}
 	v["Privacy"] = accounts.PrivacyVersion
 	v["Terms"] = accounts.TermsVersion
+	origins, _ := v["Return"].([]string)
+	if challenge, _ := v["Challenge"].(string); challenge != "" {
+		origins = w.OAuth.ReturnOrigins(c.Request().Context(), challenge)
+	}
+	c.Response().Header().Set("Content-Security-Policy", contentPolicy(origins))
 	var b bytes.Buffer
 	if err := w.pages[locale].ExecuteTemplate(&b, "layout", v); err != nil {
 		slog.Error("Failed to render page", "template", name, "error", err)
