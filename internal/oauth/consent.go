@@ -3,6 +3,7 @@ package oauth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
@@ -157,27 +158,34 @@ func (d decisionState) recheck(ctx context.Context, t *accounts.Change, key stri
 }
 
 // SSO returns the next redirect. With problem.Reauth it instead returns the
-// origins that the new login form must allow.
+// origins that the new login form must allow. With problem.Restart the
+// challenge cannot be completed. Other unavailable errors can be retried.
 func (s *Service) SSO(ctx context.Context, key, code string, fresh bool) (string, []string, error) {
 	c, err := s.upstream.Challenge(ctx, "login", code)
 	if err != nil {
 		return "", nil, err
 	}
-	next, err := s.acceptLogin(ctx, key, code, c, fresh)
+	u, err := url.Parse(c.URL)
+	if err != nil {
+		return "", nil, problem.Invalid
+	}
+	reauth := !c.Skip && (slices.Contains(strings.Fields(u.Query().Get("prompt")), "login") || u.Query().Has("max_age"))
+	if reauth && !fresh {
+		return "", returnOrigins(c), problem.Reauth
+	}
+	next, err := s.acceptLogin(ctx, key, code, c)
+	// The challenge may already be linked to a local session. Entering the
+	// password again creates another session, which cannot take over that link.
+	if fresh && (err == problem.Reauth || (reauth && err != nil && problem.Classify(err) == problem.Unavailable)) {
+		return "", nil, fmt.Errorf("%w: %w", problem.Restart, err)
+	}
 	if err == problem.Reauth {
 		return "", returnOrigins(c), err
 	}
 	return next, nil, err
 }
 
-func (s *Service) acceptLogin(ctx context.Context, key, code string, c hydra.Challenge, fresh bool) (string, error) {
-	u, err := url.Parse(c.URL)
-	if err != nil {
-		return "", problem.Invalid
-	}
-	if !fresh && !c.Skip && (slices.Contains(strings.Fields(u.Query().Get("prompt")), "login") || u.Query().Has("max_age")) {
-		return "", problem.Reauth
-	}
+func (s *Service) acceptLogin(ctx context.Context, key, code string, c hydra.Challenge) (string, error) {
 	d, err := s.prepare(ctx, key, c, true)
 	if err != nil {
 		return "", err

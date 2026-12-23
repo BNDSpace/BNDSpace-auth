@@ -25,6 +25,9 @@ const (
 	BadLogin    Key = "errors.login"
 	Reauth      Key = "errors.reauth"
 	Unavailable Key = "errors.service"
+	// Restart means this authorization cannot finish. The user must start
+	// again from the application.
+	Restart Key = "errors.oauth"
 )
 
 type InvalidRow int
