@@ -47,7 +47,8 @@ func templates() map[i18n.Locale]*template.Template {
 func New(s *app.App) http.Handler {
 	w := &web{App: s, pages: templates()}
 	e := echo.New()
-	e.IPExtractor = echo.ExtractIPFromXFFHeader()
+	// Caddy resolves the visitor's address and overwrites this header.
+	e.IPExtractor = echo.ExtractIPFromRealIPHeader()
 	e.HTTPErrorHandler = func(c *echo.Context, err error) {
 		if resp, _ := echo.UnwrapResponse(c.Response()); resp != nil && resp.Committed {
 			return
@@ -71,7 +72,7 @@ func New(s *app.App) http.Handler {
 		default:
 			status = http.StatusBadRequest
 		}
-		if c.Path() == "/oauth2/token" {
+		if c.Path() == "/oauth2/token" || c.Path() == "/userinfo" {
 			c.JSON(status, page{"error": "temporarily_unavailable"})
 			return
 		}

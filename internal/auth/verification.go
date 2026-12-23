@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"strings"
 	"time"
@@ -30,6 +31,9 @@ func (s *Service) mac(raw string) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
+// GlobalLimit bounds requests per minute across every visitor and application.
+const GlobalLimit = 12000
+
 var countScript = redis.NewScript(`local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return n`)
 
 func (s *Service) Quota(ctx context.Context, key string, n int, ttl time.Duration) error {
@@ -41,6 +45,16 @@ func (s *Service) Quota(ctx context.Context, key string, n int, ttl time.Duratio
 		return problem.Limited
 	}
 	return nil
+}
+
+var refundScript = redis.NewScript(`if tonumber(redis.call('GET',KEYS[1]) or '0')>0 then return redis.call('DECR',KEYS[1]) end return 0`)
+
+// Refund gives back one use counted by Quota. A failure only makes the limit
+// stricter until its window ends, so it is logged and not returned.
+func (s *Service) Refund(ctx context.Context, key string) {
+	if err := refundScript.Run(context.WithoutCancel(ctx), s.redis, []string{"auth:quota:" + s.mac(key)}).Err(); err != nil {
+		slog.Warn("Could not refund a quota", "type", fmt.Sprintf("%T", err))
+	}
 }
 
 func (s *Service) Challenge() (altcha.Challenge, error) {

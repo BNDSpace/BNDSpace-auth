@@ -294,6 +294,49 @@ func TestOIDC(t *testing.T) {
 	s.OAuth.RetryClientSync(ctx)
 	_, err = s.OAuth.UserInfo(ctx, first.Access)
 	check(t, err)
+	// At its limit an application is told to wait. Its tokens stay usable.
+	userInfo := func() int {
+		req := httptest.NewRequest("GET", "/userinfo", nil)
+		req.Header.Set("Authorization", "Bearer "+first.Access)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	quota := "auth:quota:" + s.mac("app:"+c.ID)
+	check(t, s.config.Redis.Set(ctx, quota, auth.GlobalLimit/2, time.Minute).Err())
+	if code := userInfo(); code != 429 {
+		t.Fatalf("application over its limit: %d", code)
+	}
+	site := func() int {
+		n, _ := s.config.Redis.Get(ctx, "auth:quota:"+s.mac("global")).Int()
+		return n
+	}
+	before := site()
+	for range 5 {
+		userInfo()
+	}
+	if after := site(); after > before {
+		t.Fatal("a limited application used up the site-wide limit")
+	}
+	refresh(first.Refresh, 429)
+	check(t, s.config.Redis.Del(ctx, quota).Err())
+	// An outage says nothing about the token, so it must not look revoked.
+	s.config.Hydra.Admin = offline.URL
+	if code := userInfo(); code != 503 {
+		t.Fatalf("UserInfo during an outage: %d", code)
+	}
+	refresh(first.Refresh, 503)
+	s.config.Hydra.Admin = adminURL
+	// One user cannot spend the application's share.
+	own := "auth:quota:" + s.mac("app:"+c.ID+":"+dev.Sub)
+	check(t, s.config.Redis.Set(ctx, own, 120, time.Minute).Err())
+	if code := userInfo(); code != 429 {
+		t.Fatalf("user over their limit: %d", code)
+	}
+	if n, _ := s.config.Redis.Get(ctx, quota).Int(); n > 1 {
+		t.Fatalf("limited user still spent %d of the application's share", n)
+	}
+	check(t, s.config.Redis.Del(ctx, own).Err())
 	second := refresh(first.Refresh, 200)
 	if second.Refresh == "" || second.Refresh == first.Refresh {
 		t.Fatal("rotation failed")

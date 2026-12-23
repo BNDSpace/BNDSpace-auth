@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"bndspace-auth/internal/i18n"
+	"bndspace-auth/internal/problem"
 
 	"github.com/labstack/echo/v5"
 )
@@ -27,8 +28,14 @@ func (w *web) exchange(c *echo.Context) error {
 func (w *web) userInfo(c *echo.Context) error {
 	auth := strings.Fields(c.Request().Header.Get("Authorization"))
 	if len(auth) == 2 && strings.EqualFold(auth[0], "Bearer") {
-		if m, err := w.OAuth.UserInfo(c.Request().Context(), auth[1]); err == nil {
+		m, err := w.OAuth.UserInfo(c.Request().Context(), auth[1])
+		if err == nil {
 			return c.JSON(200, m)
+		}
+		// An application signs people out on 401. Do not answer 401 when the
+		// token was never judged.
+		if kind := problem.Classify(err); kind == problem.Limited || kind == problem.Unavailable {
+			return err
 		}
 	}
 	c.Response().Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)

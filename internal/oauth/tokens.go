@@ -65,11 +65,25 @@ func (s *Service) UserInfo(ctx context.Context, token string) (map[string]any, e
 	if v.Use != "access_token" {
 		return nil, problem.Denied
 	}
+	// Only a live token names its client. Charging an unproven client ID would
+	// let anyone use up another application's limit.
+	if err = s.quota(ctx, v.Client, v.Sub); err != nil {
+		return nil, err
+	}
 	a, err := authorized(ctx, s.db.Queries, v)
 	if err != nil {
 		return nil, err
 	}
 	return claims(a, strings.Fields(v.Scope)), nil
+}
+
+// An application drops its tokens on invalid_grant. Only answer that when the
+// token was judged, and never because Hydra or PostgreSQL was unavailable.
+func refuse(err error) (int, []byte, error) {
+	if err != nil && problem.Classify(err) == problem.Unavailable {
+		return 0, nil, err
+	}
+	return invalidGrant()
 }
 
 func invalidGrant() (int, []byte, error) {
@@ -99,8 +113,15 @@ func (s *Service) Exchange(ctx context.Context, f url.Values, authorization stri
 
 func (s *Service) refresh(ctx context.Context, f url.Values, authorization string) (int, []byte, error) {
 	v, err := s.upstream.Inspect(ctx, f.Get("refresh_token"))
-	if err != nil || v.Use != "refresh_token" || !slices.Contains(strings.Fields(v.Scope), "offline_access") {
+	if err != nil {
+		return refuse(err)
+	}
+	if v.Use != "refresh_token" || !slices.Contains(strings.Fields(v.Scope), "offline_access") {
 		return invalidGrant()
+	}
+	// Refuse before Hydra rotates the token, or the client would lose it.
+	if err = s.quota(ctx, v.Client, v.Sub); err != nil {
+		return 0, nil, err
 	}
 
 	// Keep the client ready through rotation without taking the global write lock.
@@ -142,10 +163,10 @@ func (s *Service) exchange(ctx context.Context, q *store.Queries, f url.Values, 
 		}
 		v, err := s.upstream.Inspect(ctx, out.Access)
 		if err != nil || v.Use != "access_token" {
-			return invalidGrant()
+			return refuse(err)
 		}
 		if _, err = authorized(ctx, q, v); err != nil {
-			return invalidGrant()
+			return refuse(err)
 		}
 		if out.Refresh != "" && !slices.Contains(strings.Fields(v.Scope), "offline_access") {
 			return invalidGrant()

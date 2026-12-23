@@ -46,6 +46,25 @@ See [configuration loading](../internal/app/config.go) and the
 3. Run `make revoke-dev` with the outgoing developer's `sub`. The account
    becomes a `user`. Verify the change in the [audit log](accounts.md#find-an-audit-event).
 
+## Rate limits
+
+| Limit | Default per minute | Applies to |
+| --- | --- | --- |
+| Address | 3000. Set `IP_RATE_LIMIT`, or `0` to turn it off. | Pages and forms. Refused `/oauth2/token` and `/userinfo` calls have a separate count of the same size. |
+| Application | 6000 | `/userinfo` calls and refreshes with a valid token of one client. |
+| User in an application | 120 | The same calls for one account. |
+| Whole site | 12000 | All requests that pass the address limit, except static files. |
+
+A school often shares one public address, so keep the address limit well above
+the number of requests in a busy minute. One sign-in uses about four.
+
+`/userinfo` and `/oauth2/token` answer `429` at a limit and `503` during an
+outage. Applications should retry later and keep the session until then.
+
+If another proxy or a CDN sits in front of Caddy, set `TRUSTED_PROXIES` to its
+addresses, separated by spaces. Otherwise every visitor behind it counts as one
+address. Caddy overwrites `X-Real-IP`, and the service reads only that header.
+
 ## Troubleshoot client sync
 
 A **sync pending** client cannot sign in, request consent, exchange or refresh
