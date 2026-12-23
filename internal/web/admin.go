@@ -19,6 +19,7 @@ func (w *web) adminRoutes(e *echo.Echo) {
 	e.POST("/admin/invites", w.invitesPage, managerOnly)
 	e.GET("/admin/roster", w.rosterPage, managerOnly)
 	e.POST("/admin/roster", w.rosterPage, managerOnly)
+	e.POST("/admin/reassign", w.reassign, managerOnly)
 	e.POST("/admin/import", w.importPage, managerOnly)
 	e.GET("/admin/audit", w.auditPage, managerOnly)
 	e.GET("/admin/settings", w.settingsPage, developerOnly, managerOnly)

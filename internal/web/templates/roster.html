@@ -67,6 +67,19 @@
                 {{template "enrollment" .}}{{template "confirm" .}}
               </form>
             </details>
+            {{if eq .RosterStatus "current"}}
+              <details>
+                <summary>{{tr "reassign"}}<span class="sr-only"> {{.RealName}} {{.StudentID}}</span></summary>
+                <form method="post" action="/admin/reassign">
+                  {{template "csrf" $}}
+                  <input type="hidden" name="student_id" value="{{.StudentID}}">
+                  <input type="hidden" name="holder" value="{{.Sub}}">
+                  <p>{{if .Sub}}{{tr "reassign.linked"}}{{else}}{{tr "reassign.unlinked"}}{{end}}</p>
+                  <label>{{tr "reassign.email"}}<input name="email" type="email" required></label>
+                  {{template "check" .}}<button>{{tr "reassign.send"}}</button>
+                </form>
+              </details>
+            {{end}}
           </td>
         </tr>
       {{else}}<tr><td colspan="5">{{tr "roster.empty"}}</td></tr>{{end}}

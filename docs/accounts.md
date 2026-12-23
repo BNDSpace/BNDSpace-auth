@@ -62,11 +62,33 @@ You cannot manage your own account through the administration page.
 - If a student ID is linked to the wrong account, verify the error with the
   school before unlinking it. The student can then link the correct record in
   **My account**.
+- If someone registered as another student, [reassign the record](#reassign-a-student-record)
+  instead. After a plain unlink, the same person could claim it again.
 - Account deletion is permanent. Registering again creates a new `sub`. See
   [profile retention](roster.md#how-accounts-link-to-profiles) for what remains.
 
 Keep at least one active developer. Follow the [handover procedure](operations.md#transfer-developer-access)
 when responsibility changes.
+
+## Reassign a student record
+
+A name and student ID show that a person is on the roster, not who they are.
+Anyone who knows both can register first. When the real student reports this:
+
+1. Check their school card.
+2. Find the record in [Student roster](http://localhost:8787/admin/roster) and
+   open **Reassign**.
+3. Enter the student's own email address, confirm, and send the invitation. The
+   address must not belong to an existing account.
+
+The previous account loses the record, its role, its sessions, and all app
+access. For 24 hours only the invited student can claim the record. If the link
+expires or you cancel it in **Invitations**, the record is open again. Reassign
+it again to send a new link. Connected apps must remove the student ID they
+copied for the previous account.
+
+Ten wrong name and ID combinations in an hour pause further attempts for that
+ID and for that name. Invitations still work during the pause.
 
 ## Find an audit event
 

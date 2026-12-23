@@ -89,6 +89,17 @@ func (q *Queries) DeleteStaffProfile(ctx context.Context, sub string) error {
 	return err
 }
 
+const emailInUse = `-- name: EmailInUse :one
+SELECT EXISTS (SELECT FROM accounts WHERE lower(email) = lower($1::text))
+`
+
+func (q *Queries) EmailInUse(ctx context.Context, email string) (bool, error) {
+	row := q.db.QueryRow(ctx, emailInUse, email)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const emptyDirectory = `-- name: EmptyDirectory :one
 SELECT NOT EXISTS (SELECT FROM accounts)
 `

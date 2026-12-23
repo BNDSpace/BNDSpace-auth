@@ -48,7 +48,8 @@ func (w *web) agreements(c *echo.Context) error {
 
 func (w *web) rebind(c *echo.Context) error {
 	f := fields(c)
-	if err := w.Roster.Rebind(c.Request().Context(), sessionKey(c), f("student_id"), f("name")); err != nil {
+	ctx, id, name := c.Request().Context(), f("student_id"), f("name")
+	if err := w.Auth.LimitMatch(ctx, id, name, func() error { return w.Roster.Rebind(ctx, sessionKey(c), id, name) }); err != nil {
 		return err
 	}
 	return returnToAccount(c)

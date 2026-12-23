@@ -1,11 +1,16 @@
 -- name: MatchStudent :one
-SELECT EXISTS(SELECT FROM student_profiles WHERE student_id = sqlc.arg(student_id)
-    AND real_name = sqlc.arg(real_name) AND roster_status = 'current' AND account_id IS NULL);
+-- A pending invitation holds the record, so nobody else can claim it first.
+SELECT EXISTS(SELECT FROM student_profiles p WHERE p.student_id = sqlc.arg(student_id)
+    AND p.real_name = sqlc.arg(real_name) AND p.roster_status = 'current' AND p.account_id IS NULL
+    AND NOT EXISTS (SELECT FROM invitations i WHERE i.student_id = p.student_id
+        AND i.used_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at > now()));
 
 -- name: BindStudent :execrows
-UPDATE student_profiles SET account_id = sqlc.arg(sub)::text::uuid, updated_at = now()
-WHERE student_id = sqlc.arg(student_id) AND real_name = sqlc.arg(real_name)
-  AND roster_status = 'current' AND account_id IS NULL
+UPDATE student_profiles p SET account_id = sqlc.arg(sub)::text::uuid, updated_at = now()
+WHERE p.student_id = sqlc.arg(student_id) AND p.real_name = sqlc.arg(real_name)
+  AND p.roster_status = 'current' AND p.account_id IS NULL
+  AND NOT EXISTS (SELECT FROM invitations i WHERE i.student_id = p.student_id
+      AND i.used_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at > now())
   AND EXISTS (SELECT FROM accounts a WHERE a.sub = sqlc.arg(sub)::text::uuid AND a.identity='student' AND a.status='normal');
 
 -- name: ListRoster :many

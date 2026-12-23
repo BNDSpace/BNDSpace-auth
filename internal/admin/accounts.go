@@ -23,6 +23,9 @@ func New(directory *accounts.Directory, db *store.Queries, revocations *revocati
 type Action struct{ Target, Action, Privilege string }
 
 func (s *Service) Apply(ctx context.Context, key string, input Action) (link string, err error) {
+	if input.Action == "reassign" {
+		return "", problem.Invalid // Only Reassign may do this, together with its invitation.
+	}
 	err = s.directory.Manage(ctx, key, func(t *accounts.Change) error {
 		return apply(ctx, t, input, &link, false)
 	})
@@ -76,8 +79,8 @@ func apply(ctx context.Context, t *accounts.Change, input Action, link *string, 
 		}
 		err = t.Q.SetStatus(ctx, store.SetStatusParams{Sub: id, Status: status})
 		fields = []string{"status:" + status}
-	case "unbind", "delete":
-		if action == "unbind" && b.StudentID == "" {
+	case "unbind", "reassign", "delete":
+		if action != "delete" && b.StudentID == "" {
 			return problem.Invalid
 		}
 		if b.Identity == "staff" {
@@ -89,6 +92,12 @@ func apply(ctx context.Context, t *accounts.Change, input Action, link *string, 
 		}
 		if err != nil {
 			return err
+		}
+		if action == "reassign" && b.Privilege != "user" {
+			if err = t.Q.SetPrivilege(ctx, store.SetPrivilegeParams{Sub: id, Privilege: "user"}); err != nil {
+				return err
+			}
+			fields = append(fields, "privilege:"+b.Privilege+"->user")
 		}
 		if action == "delete" {
 			err = t.Q.DeleteAccount(ctx, id)
@@ -109,7 +118,7 @@ func apply(ctx context.Context, t *accounts.Change, input Action, link *string, 
 	if err != nil {
 		return err
 	}
-	invalidate := action == "ban" || action == "delete" || action == "unbind"
+	invalidate := action == "ban" || action == "delete" || action == "unbind" || action == "reassign"
 	if action == "role" || invalidate {
 		if err = t.Q.ClearResets(ctx, store.ClearResetsParams{Sub: id, IncludeIssued: true}); err != nil {
 			return err

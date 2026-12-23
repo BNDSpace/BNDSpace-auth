@@ -42,3 +42,6 @@ UPDATE accounts SET email = sqlc.arg(email)::text, email_verified_at = now() WHE
 
 -- name: SetPassword :exec
 UPDATE accounts SET password_hash = sqlc.arg(password_hash)::text WHERE sub = sqlc.arg(sub)::text::uuid;
+
+-- name: EmailInUse :one
+SELECT EXISTS (SELECT FROM accounts WHERE lower(email) = lower(sqlc.arg(email)::text));
