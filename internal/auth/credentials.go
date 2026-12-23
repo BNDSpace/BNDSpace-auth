@@ -109,6 +109,9 @@ func (s *Service) Reset(ctx context.Context, token, email, code, password string
 		} else {
 			creds, err := t.Q.RecoveryCredentials(ctx, email)
 			if err != nil {
+				// Do the same work as for a wrong code, so the time taken
+				// does not show whether the address has an account.
+				_ = s.verifyCode(ctx, "recover:none:"+s.mac(email), email, code)
 				return problem.Expired
 			}
 			id = creds.Sub
