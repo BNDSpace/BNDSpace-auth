@@ -39,12 +39,12 @@
     <output aria-live="polite"></output>
   </form>
   <div class="card-links">
-    <a href="/recover">{{tr "forgot"}}</a>
-    <p>{{tr "login.new"}} <a href="/register">{{tr "login.register"}}</a></p>
+    <a href="/recover{{template "resume" .}}">{{tr "forgot"}}</a>
+    <p>{{tr "login.new"}} <a href="/register{{template "resume" .}}">{{tr "login.register"}}</a></p>
   </div>
 {{else if eq .Page "register"}}
   <form method="post" data-proof data-purpose="register" action="{{if .Token}}/invite{{else}}/register{{end}}">
-    {{template "csrf" .}}
+    {{template "csrf" .}}{{template "challenge" .}}
     {{if eq .Identity "student"}}{{template "student" .}}{{end}}
     {{template "nickname" .}}
     {{template "agreementChecks" .}}
@@ -53,16 +53,16 @@
     <button type="submit">{{tr "register.create"}}</button>
     <output aria-live="polite"></output>
   </form>
-  <p class="card-links">{{tr "register.existing"}} <a href="/login">{{tr "login.return"}}</a></p>
+  <p class="card-links">{{tr "register.existing"}} <a href="/login{{template "resume" .}}">{{tr "login.return"}}</a></p>
 {{else if eq .Page "reset"}}
   <form method="post" data-proof data-purpose="recover" action="{{if .Token}}/reset{{else}}/recover{{end}}">
-    {{template "csrf" .}}
+    {{template "csrf" .}}{{template "challenge" .}}
     {{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{else}}{{template "email-code" "verified.email"}}{{end}}
     {{template "password" .}}
     <button type="submit">{{tr "password.confirm"}}</button>
     <output aria-live="polite"></output>
   </form>
-  <p class="card-links"><a href="/login">{{tr "login.return"}}</a></p>
+  <p class="card-links"><a href="/login{{template "resume" .}}">{{tr "login.return"}}</a></p>
 {{else if eq .Page "agreements"}}
   <form method="post" action="/agreements">
     {{template "csrf" .}}{{template "challenge" .}}{{template "agreementChecks" .}}

@@ -95,8 +95,18 @@ func (h Client) Challenge(ctx context.Context, kind, code string) (c Challenge, 
 	if code == "" {
 		return c, problem.Invalid
 	}
-	err = h.call(ctx, "GET", "oauth2/auth/requests/"+kind+"?"+kind+"_challenge="+url.QueryEscape(code), nil, &c)
+	err = expired(h.call(ctx, "GET", "oauth2/auth/requests/"+kind+"?"+kind+"_challenge="+url.QueryEscape(code), nil, &c))
 	return
+}
+
+// Hydra rejects a request that is old, already used or unknown. Only the
+// application can start a new one, so do not report it as an outage.
+func expired(err error) error {
+	var status upstreamError
+	if errors.As(err, &status) && status/100 == 4 {
+		return problem.Key("errors.signinExpired")
+	}
+	return err
 }
 
 func (h Client) AcceptLogin(ctx context.Context, code, sub string, seconds int) (string, error) {
@@ -124,7 +134,7 @@ func (h Client) decide(ctx context.Context, kind, code string, accept bool, body
 	var out struct {
 		URL string `json:"redirect_to"`
 	}
-	err := h.call(ctx, "PUT", "oauth2/auth/requests/"+kind+"/"+verb+"?"+kind+"_challenge="+url.QueryEscape(code), body, &out)
+	err := expired(h.call(ctx, "PUT", "oauth2/auth/requests/"+kind+"/"+verb+"?"+kind+"_challenge="+url.QueryEscape(code), body, &out))
 	if err == nil && out.URL == "" {
 		err = problem.Invalid
 	}

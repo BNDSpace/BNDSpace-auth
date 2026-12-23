@@ -206,6 +206,7 @@
   "errors.clientType": "客户端类型不可变更",
   "errors.revoking": "旧会话正在撤销，请稍后重试",
   "errors.reauth": "需要重新登录",
+  "errors.signinExpired": "本次登录请求已过期，请返回应用重新登录。",
   "errors.duplicate": "登录名、邮箱或学号已被使用",
   "errors.service": "服务暂时不可用，请稍后重试",
   "errors.render": "无法显示页面",
