@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"bndspace-auth/internal/admin"
 	"bndspace-auth/internal/problem"
 	"bndspace-auth/internal/roster"
 
@@ -32,6 +33,15 @@ func (w *web) rosterPage(c *echo.Context) error {
 	}
 	v := page{"Path": c.Path(), "Q": filter.Search, "Items": result.Items, "Labels": roster.Grades, "Filter": c.QueryParams(), "Next": nextLink(c, "after", result.Next)}
 	return w.render(c, 200, "roster", v)
+}
+
+func (w *web) reassign(c *echo.Context) error {
+	f := fields(c)
+	in := admin.Reassignment{StudentID: f("student_id"), Holder: f("holder"), Email: strings.TrimSpace(f("email"))}
+	if err := w.Admin.Reassign(c.Request().Context(), sessionKey(c), in); err != nil {
+		return err
+	}
+	return redirect(c, "/admin/invites")
 }
 
 func (w *web) importPage(c *echo.Context) error {

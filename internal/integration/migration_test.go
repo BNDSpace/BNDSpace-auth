@@ -9,7 +9,7 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-func TestInitialMigrationRoundTrip(t *testing.T) {
+func TestMigrationRoundTrip(t *testing.T) {
 	// The fixture sets up Goose with the embedded migrations in a private schema.
 	s, _, _ := fixture(t)
 	ctx := t.Context()
@@ -19,10 +19,10 @@ func TestInitialMigrationRoundTrip(t *testing.T) {
 	check(t, store.Migrate(ctx, s.owner))
 	version, err := goose.GetDBVersionContext(ctx, db)
 	check(t, err)
-	if version != 1 {
-		t.Fatalf("initial migration version = %d", version)
+	if version != 2 {
+		t.Fatalf("latest migration version = %d", version)
 	}
-	check(t, goose.DownContext(ctx, db, "migrations"))
+	check(t, goose.DownToContext(ctx, db, "migrations", 0))
 	var remaining int
 	check(t, s.owner.QueryRow(ctx, `SELECT count(*) FROM (
 		SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename <> 'goose_db_version'
