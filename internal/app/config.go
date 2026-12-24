@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/smtp"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,8 +44,10 @@ type Config struct {
 	Mail
 	Secret string
 	TTL    time.Duration
-	Redis  *redis.Client
-	Hydra  *hydra.Client
+	// IPLimit is the number of requests per minute from one address. Zero turns it off.
+	IPLimit int
+	Redis   *redis.Client
+	Hydra   *hydra.Client
 }
 
 func Load() (*Config, error) {
@@ -68,7 +71,17 @@ func Load() (*Config, error) {
 		}
 	}
 
-	return &Config{Redis: redis.NewClient(opt), Secret: key, Mail: mail, TTL: ttl,
+	// A whole campus can share one address, so the default leaves room for a
+	// few hundred sign-ins a minute.
+	limit := 3000
+	if v := os.Getenv("IP_RATE_LIMIT"); v != "" {
+		limit, err = strconv.Atoi(v)
+		if err != nil || limit < 0 {
+			return nil, errors.New("IP_RATE_LIMIT must be a whole number, or 0 to turn it off")
+		}
+	}
+
+	return &Config{IPLimit: limit, Redis: redis.NewClient(opt), Secret: key, Mail: mail, TTL: ttl,
 		Hydra: &hydra.Client{Admin: os.Getenv("HYDRA_ADMIN"), Public: os.Getenv("HYDRA_PUBLIC")}}, nil
 }
 

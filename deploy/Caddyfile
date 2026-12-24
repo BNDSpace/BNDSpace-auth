@@ -1,9 +1,20 @@
+{
+    servers {
+        # Addresses of any proxy or CDN in front of Caddy, separated by spaces.
+        # Without them, every visitor behind that proxy shares one address.
+        trusted_proxies static {$TRUSTED_PROXIES:127.0.0.1/32}
+        trusted_proxies_strict
+    }
+}
+
 :80 {
     @protocol path /oauth2/auth /oauth2/revoke /.well-known/*
     handle @protocol {
         reverse_proxy hydra:4444
     }
     handle {
-        reverse_proxy hydra:8080
+        reverse_proxy hydra:8080 {
+            header_up X-Real-IP {client_ip}
+        }
     }
 }

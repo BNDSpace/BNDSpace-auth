@@ -73,6 +73,8 @@ services:
     image: caddy:2.10.2-alpine
     depends_on: [auth]
     ports: ["127.0.0.1:8787:80"]
+    environment:
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1/32}
     volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro"]
   test:
     <<: *app

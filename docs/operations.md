@@ -46,6 +46,48 @@ See [configuration loading](../internal/app/config.go) and the
 3. Run `make revoke-dev` with the outgoing developer's `sub`. The account
    becomes a `user`. Verify the change in the [audit log](accounts.md#find-an-audit-event).
 
+## Rate limits
+
+| Limit | Default per minute | Applies to |
+| --- | --- | --- |
+| Address | 3000. Set `IP_RATE_LIMIT`, or `0` to turn it off. | Pages and forms. `/oauth2/token` and `/userinfo` have a separate count of the same size, which keeps only calls answered with `400`, `401`, or an application or user limit. |
+| Application | 6000 | `/userinfo` calls and refreshes with a valid token of one client. |
+| User in an application | 120 | The same calls for one account. |
+| Whole site | 12000 | Requests that reach the service and pass the address limit. |
+
+The site-wide count excludes static files, health checks, and the
+[routes Caddy sends directly to Hydra](architecture.md#http-routing). A call
+refused by the application or user limit is refunded to it.
+
+A school often shares one public address, so keep the address limit well above
+the number of requests in a busy minute. One sign-in uses about four.
+
+`/userinfo` and `/oauth2/token` answer `429` at a limit and `503` during an
+outage, both with the error `temporarily_unavailable`. Applications should keep
+the session and retry later. For `/oauth2/token`, the response shows whether the
+code or refresh token is still good:
+
+| Response | State | What the application should do |
+| --- | --- | --- |
+| `429`, or `503` without `error_description` | Not used. | Retry later with the same code or token. |
+| `503` with the `error_description` `The code or refresh token may already have been used.` | Unknown. Hydra may have replaced the token, and the service withholds the new one because it could not finish the checks. | Retry later with the same refresh token. If the answer is `invalid_grant`, the token no longer works, so start a new sign-in. For a code, start a new sign-in right away. |
+| No response, such as a timeout | Unknown. | Same as above. |
+
+### Where to set the options
+
+| Option | Read by | Where to set it |
+| --- | --- | --- |
+| `IP_RATE_LIMIT` | The service | `.env.bndspace-auth` |
+| `TRUSTED_PROXIES` | Compose, which passes it to Caddy | The shell that runs `make up`. Compose does not read it from `.env.bndspace-auth`. |
+
+If another proxy or a CDN sits in front of Caddy, set `TRUSTED_PROXIES` to its
+addresses, separated by spaces. Otherwise every visitor behind it counts as one
+address. Caddy overwrites `X-Real-IP`, and the service reads only that header.
+
+```sh
+TRUSTED_PROXIES="192.0.2.10/32 198.51.100.0/24" make up
+```
+
 ## Troubleshoot client sync
 
 A **sync pending** client cannot sign in, request consent, exchange or refresh

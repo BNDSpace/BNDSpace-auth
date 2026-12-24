@@ -68,11 +68,20 @@ type Token struct {
 }
 
 func (h Client) Inspect(ctx context.Context, token string) (Token, error) {
-	var r Token
-	err := h.call(ctx, "POST", "oauth2/introspect", url.Values{"token": {token}}, &r)
-	if err != nil {
-		return r, err
+	// A response without "active" says nothing about the token.
+	var out struct {
+		Token
+		Active *bool
 	}
+	err := h.call(ctx, "POST", "oauth2/introspect", url.Values{"token": {token}}, &out)
+	if err != nil {
+		return Token{}, err
+	}
+	if out.Active == nil {
+		return Token{}, problem.Unavailable
+	}
+	r := out.Token
+	r.Active = *out.Active
 	if !r.Active || r.Sub == "" || r.Client == "" || r.Ext.Ref == "" {
 		return r, problem.Denied
 	}
@@ -218,6 +227,8 @@ func (h Client) Revoke(ctx context.Context, kind, sub, target string) error {
 	return err
 }
 
+// Exchange returns Hydra's token response or its OAuth refusal. Any other
+// response says nothing about the grant and becomes an error.
 func (h Client) Exchange(ctx context.Context, f url.Values, authorization string) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, "POST", h.Public+"/oauth2/token", strings.NewReader(f.Encode()))
 	if err != nil {
@@ -231,5 +242,14 @@ func (h Client) Exchange(ctx context.Context, f url.Values, authorization string
 	}
 	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	return res.StatusCode, data, err
+	if err != nil {
+		return 0, nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		var refusal struct{ Error string }
+		if res.StatusCode/100 != 4 || res.StatusCode == http.StatusTooManyRequests || json.Unmarshal(data, &refusal) != nil || refusal.Error == "" {
+			return 0, nil, upstreamError(res.StatusCode)
+		}
+	}
+	return res.StatusCode, data, nil
 }

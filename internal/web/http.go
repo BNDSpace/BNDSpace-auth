@@ -47,7 +47,8 @@ func templates() map[i18n.Locale]*template.Template {
 func New(s *app.App) http.Handler {
 	w := &web{App: s, pages: templates()}
 	e := echo.New()
-	e.IPExtractor = echo.ExtractIPFromXFFHeader()
+	// Caddy resolves the visitor's address and overwrites this header.
+	e.IPExtractor = echo.ExtractIPFromRealIPHeader()
 	e.HTTPErrorHandler = func(c *echo.Context, err error) {
 		if resp, _ := echo.UnwrapResponse(c.Response()); resp != nil && resp.Committed {
 			return
@@ -55,6 +56,8 @@ func New(s *app.App) http.Handler {
 		status := echo.StatusCode(err)
 		locale := i18n.From(c.Request().Context())
 		msg, retry := problem.Message(locale, err), ""
+		var unconfirmed oauth.Unconfirmed
+		sent := errors.As(err, &unconfirmed)
 		switch {
 		case status != 0:
 			msg = locale.Text("errors.invalidRequest")
@@ -70,17 +73,26 @@ func New(s *app.App) http.Handler {
 			slog.Warn("Sign-in must restart", "route", c.Path())
 		case problem.Classify(err) == problem.Unavailable:
 			status = 503
+			cause := err
+			if sent {
+				cause = unconfirmed.Err
+			}
 			if c.Request().Method == http.MethodGet {
 				retry = s.Origin + c.Request().URL.RequestURI()
 			} else if challenge := c.Request().PostForm.Get("login_challenge"); challenge != "" {
 				retry = s.Origin + "/login?login_challenge=" + url.QueryEscape(challenge)
 			}
-			slog.Warn("Request failed", "route", c.Path(), "type", fmt.Sprintf("%T", err))
+			slog.Warn("Request failed", "route", c.Path(), "type", fmt.Sprintf("%T", cause), "unconfirmed", sent)
 		default:
 			status = http.StatusBadRequest
 		}
-		if c.Path() == "/oauth2/token" {
-			c.JSON(status, page{"error": "temporarily_unavailable"})
+		if protocolRoute(c) {
+			body := page{"error": "temporarily_unavailable"}
+			if sent {
+				// Applications may match this text. See docs/operations.md.
+				body["error_description"] = "The code or refresh token may already have been used."
+			}
+			c.JSON(status, body)
 			return
 		}
 		if c.Path() == "/code" {

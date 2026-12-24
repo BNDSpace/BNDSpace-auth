@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"bndspace-auth/internal/accounts"
+	"bndspace-auth/internal/auth"
 	"bndspace-auth/internal/i18n"
 	"bndspace-auth/internal/problem"
 
@@ -65,14 +66,18 @@ func (w *web) protect(next echo.HandlerFunc) echo.HandlerFunc {
 			limit = 12 << 20
 		}
 		r.Body = http.MaxBytesReader(c.Response(), r.Body, limit)
-		if err = w.Auth.Quota(ctx, "global", 12000, time.Minute); err != nil {
-			return err
+		// Check the address first. Requests it refuses must not use up the
+		// site-wide limit for everyone else.
+		if protocolRoute(c) {
+			return w.protectAPI(c, next)
 		}
-		if err = w.Auth.Quota(ctx, "ip:"+c.RealIP(), 360, time.Minute); err != nil {
-			return err
+		if w.IPLimit > 0 {
+			if err = w.Auth.Quota(ctx, "ip:"+c.RealIP(), w.IPLimit, time.Minute); err != nil {
+				return err
+			}
 		}
-		if c.Path() == "/oauth2/token" || c.Path() == "/userinfo" {
-			return next(c)
+		if err = w.Auth.Quota(ctx, "global", auth.GlobalLimit, time.Minute); err != nil {
+			return err
 		}
 		raw := cookie(c, "__Host-csrf")
 		if raw == "" {
@@ -108,6 +113,42 @@ func (w *web) protect(next echo.HandlerFunc) echo.HandlerFunc {
 		}
 		return next(c)
 	}
+}
+
+// Applications call these routes and expect OAuth errors instead of pages.
+func protocolRoute(c *echo.Context) bool {
+	return c.Path() == "/oauth2/token" || c.Path() == "/userinfo"
+}
+
+// An application's server makes every call from one address, so only refused
+// calls stay counted against it here. The oauth package limits the others per
+// application, once a token proves which one is calling. Count first and
+// refund later, so parallel calls cannot all pass before any is counted.
+func (w *web) protectAPI(c *echo.Context, next echo.HandlerFunc) error {
+	ctx := c.Request().Context()
+	refundAddress := func() {}
+	var err error
+	if w.IPLimit > 0 {
+		if refundAddress, err = w.Auth.Charge(ctx, "api:"+c.RealIP(), w.IPLimit, time.Minute); err != nil {
+			return err
+		}
+	}
+	refundSite, err := w.Auth.Charge(ctx, "global", auth.GlobalLimit, time.Minute)
+	if err != nil {
+		refundAddress()
+		return err
+	}
+	err = next(c)
+	if errors.Is(err, problem.Limited) {
+		// One busy application must not use up the site-wide limit.
+		refundSite()
+		return err
+	}
+	resp, _ := echo.UnwrapResponse(c.Response())
+	if err != nil || resp == nil || (resp.Status != 400 && resp.Status != 401) {
+		refundAddress()
+	}
+	return err
 }
 
 func current(c *echo.Context) accounts.Account { a, _ := c.Get("account").(accounts.Account); return a }

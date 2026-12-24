@@ -21,10 +21,11 @@ type Service struct {
 	upstream    *hydra.Client
 	revocations *revocation.Queue
 	ttlSeconds  int
+	quota       func(ctx context.Context, client, sub string) error
 }
 
-func New(directory *accounts.Directory, q *store.Database, upstream *hydra.Client, revocations *revocation.Queue, ttlSeconds int) *Service {
-	return &Service{accounts: directory, db: q, upstream: upstream, revocations: revocations, ttlSeconds: ttlSeconds}
+func New(directory *accounts.Directory, q *store.Database, upstream *hydra.Client, revocations *revocation.Queue, ttlSeconds int, quota func(ctx context.Context, client, sub string) error) *Service {
+	return &Service{accounts: directory, db: q, upstream: upstream, revocations: revocations, ttlSeconds: ttlSeconds, quota: quota}
 }
 
 // ClientConfig contains only user-supplied registration fields.
