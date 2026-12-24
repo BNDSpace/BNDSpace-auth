@@ -68,11 +68,20 @@ type Token struct {
 }
 
 func (h Client) Inspect(ctx context.Context, token string) (Token, error) {
-	var r Token
-	err := h.call(ctx, "POST", "oauth2/introspect", url.Values{"token": {token}}, &r)
-	if err != nil {
-		return r, err
+	// A response without "active" says nothing about the token.
+	var out struct {
+		Token
+		Active *bool
 	}
+	err := h.call(ctx, "POST", "oauth2/introspect", url.Values{"token": {token}}, &out)
+	if err != nil {
+		return Token{}, err
+	}
+	if out.Active == nil {
+		return Token{}, problem.Unavailable
+	}
+	r := out.Token
+	r.Active = *out.Active
 	if !r.Active || r.Sub == "" || r.Client == "" || r.Ext.Ref == "" {
 		return r, problem.Denied
 	}
@@ -96,6 +105,12 @@ func (h Client) Challenge(ctx context.Context, kind, code string) (c Challenge, 
 		return c, problem.Invalid
 	}
 	err = h.call(ctx, "GET", "oauth2/auth/requests/"+kind+"?"+kind+"_challenge="+url.QueryEscape(code), nil, &c)
+	// Hydra reports expired, unknown and used challenges with these codes.
+	// Retrying cannot help, unlike an outage.
+	switch err {
+	case upstreamError(http.StatusUnauthorized), upstreamError(http.StatusNotFound), upstreamError(http.StatusGone):
+		err = problem.Expired
+	}
 	return
 }
 
@@ -232,7 +247,7 @@ func (h Client) Exchange(ctx context.Context, f url.Values, authorization string
 	}
 	if res.StatusCode != http.StatusOK {
 		var refusal struct{ Error string }
-		if res.StatusCode/100 != 4 || json.Unmarshal(data, &refusal) != nil || refusal.Error == "" {
+		if res.StatusCode/100 != 4 || res.StatusCode == http.StatusTooManyRequests || json.Unmarshal(data, &refusal) != nil || refusal.Error == "" {
 			return 0, nil, upstreamError(res.StatusCode)
 		}
 	}

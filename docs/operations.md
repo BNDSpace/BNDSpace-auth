@@ -50,14 +50,14 @@ See [configuration loading](../internal/app/config.go) and the
 
 | Limit | Default per minute | Applies to |
 | --- | --- | --- |
-| Address | 3000. Set `IP_RATE_LIMIT`, or `0` to turn it off. | Pages and forms. Refused `/oauth2/token` and `/userinfo` calls have a separate count of the same size. |
+| Address | 3000. Set `IP_RATE_LIMIT`, or `0` to turn it off. | Pages and forms. `/oauth2/token` and `/userinfo` have a separate count of the same size, which keeps only calls answered with `400`, `401`, or an application or user limit. |
 | Application | 6000 | `/userinfo` calls and refreshes with a valid token of one client. |
 | User in an application | 120 | The same calls for one account. |
 | Whole site | 12000 | Requests that reach the service and pass the address limit. |
 
 The site-wide count excludes static files, health checks, and the
 [routes Caddy sends directly to Hydra](architecture.md#http-routing). A call
-refused by the application or user limit is refunded.
+refused by the application or user limit is refunded to it.
 
 A school often shares one public address, so keep the address limit well above
 the number of requests in a busy minute. One sign-in uses about four.
@@ -70,7 +70,7 @@ code or refresh token is still good:
 | Response | State | What the application should do |
 | --- | --- | --- |
 | `429`, or `503` without `error_description` | Not used. | Retry later with the same code or token. |
-| `503` with the `error_description` `The code or refresh token may already have been used.` | Unknown. Hydra may have replaced the token, and the service withholds the new one because it could not finish the checks. | Retry later with the same refresh token. If the answer is `invalid_grant`, the token was used, so start a new sign-in. For a code, start a new sign-in right away. |
+| `503` with the `error_description` `The code or refresh token may already have been used.` | Unknown. Hydra may have replaced the token, and the service withholds the new one because it could not finish the checks. | Retry later with the same refresh token. If the answer is `invalid_grant`, the token no longer works, so start a new sign-in. For a code, start a new sign-in right away. |
 | No response, such as a timeout | Unknown. | Same as above. |
 
 ### Where to set the options

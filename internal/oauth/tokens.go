@@ -175,7 +175,8 @@ func (s *Service) exchange(ctx context.Context, q *store.Queries, f url.Values, 
 			Access  string `json:"access_token"`
 			Refresh string `json:"refresh_token"`
 		}
-		if json.Unmarshal(data, &out) != nil || out.Access == "" {
+		if json.Unmarshal(data, &out) != nil || out.Access == "" ||
+			(f.Get("grant_type") == "refresh_token" && out.Refresh == "") {
 			return 0, nil, problem.Unavailable
 		}
 		v, err := s.upstream.Inspect(ctx, out.Access)

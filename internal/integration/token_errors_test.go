@@ -19,7 +19,7 @@ type hydraStub struct {
 	client   string
 	refs     map[string]string
 	spent    map[string]bool
-	inspect  func(token string) int // Overrides the inspection status unless it is 0.
+	inspect  func(token string) int // Answers {} with this status unless it is 0.
 	exchange func() (int, string)   // Overrides the token response.
 	onRotate func()
 	handler  http.Handler
@@ -40,6 +40,7 @@ func stubHydra(t *testing.T, s *testApp, raw string, users ...accounts.Account) 
 			if h.inspect != nil {
 				if status := h.inspect(token); status != 0 {
 					w.WriteHeader(status)
+					fmt.Fprint(w, "{}")
 					return
 				}
 			}
@@ -137,6 +138,17 @@ func TestRefreshOutages(t *testing.T) {
 	h.inspect = nil
 	expect(t, h.refresh(dev.Sub), 400, invalidated)
 
+	// An inspection without a verdict is an outage too, not a refusal.
+	clear(h.spent)
+	h.inspect = func(token string) int {
+		if strings.HasPrefix(token, "access:") {
+			return 200
+		}
+		return 0
+	}
+	expect(t, h.refresh(dev.Sub), 503, maybeUsed)
+	h.inspect = nil
+
 	// The database can also fail between rotation and the last check. Only the
 	// refresh holds a lock on this schema's clients.
 	clear(h.spent)
@@ -163,6 +175,7 @@ func TestTokenEndpointResponses(t *testing.T) {
 		{500, 503, `{"error":"server_error"}`, maybeUsed},
 		{502, 503, `<html>Bad Gateway</html>`, maybeUsed},
 		{404, 503, `404 page not found`, maybeUsed},
+		{429, 503, `{"error":"temporarily_unavailable"}`, maybeUsed},
 		{200, 503, `{}`, maybeUsed},
 		{200, 503, `{"access_token":`, maybeUsed},
 		{400, 400, `{"error":"invalid_grant","error_description":"expired"}`, `{"error":"invalid_grant","error_description":"expired"}`},
@@ -175,4 +188,11 @@ func TestTokenEndpointResponses(t *testing.T) {
 			expect(t, h.token(code), v.want, v.answer)
 		})
 	}
+}
+
+func TestRefreshNeedsReplacement(t *testing.T) {
+	s, raw, dev := fixture(t)
+	h := stubHydra(t, s, raw, dev)
+	h.exchange = func() (int, string) { return 200, `{"access_token":"access:` + dev.Sub + `"}` }
+	expect(t, h.refresh(dev.Sub), 503, maybeUsed)
 }

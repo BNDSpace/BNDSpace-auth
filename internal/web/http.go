@@ -55,7 +55,7 @@ func New(s *app.App) http.Handler {
 		}
 		status := echo.StatusCode(err)
 		locale := i18n.From(c.Request().Context())
-		msg := problem.Message(locale, err)
+		msg, retry := problem.Message(locale, err), ""
 		var unconfirmed oauth.Unconfirmed
 		sent := errors.As(err, &unconfirmed)
 		switch {
@@ -68,11 +68,19 @@ func New(s *app.App) http.Handler {
 			status = 403
 		case errors.Is(err, problem.Limited):
 			status = 429
+		case errors.Is(err, problem.Restart):
+			status = 503
+			slog.Warn("Sign-in must restart", "route", c.Path())
 		case problem.Classify(err) == problem.Unavailable:
 			status = 503
 			cause := err
 			if sent {
 				cause = unconfirmed.Err
+			}
+			if c.Request().Method == http.MethodGet {
+				retry = s.Origin + c.Request().URL.RequestURI()
+			} else if challenge := c.Request().PostForm.Get("login_challenge"); challenge != "" {
+				retry = s.Origin + "/login?login_challenge=" + url.QueryEscape(challenge)
 			}
 			slog.Warn("Request failed", "route", c.Path(), "type", fmt.Sprintf("%T", cause), "unconfirmed", sent)
 		default:
@@ -91,7 +99,11 @@ func New(s *app.App) http.Handler {
 			c.JSON(status, page{"message": msg})
 			return
 		}
-		if err = w.render(c, status, "error", page{"Message": msg}); err != nil {
+		// This page keeps form-action 'self'. Changing the language would reload
+		// the challenge from a form, so the browser would block the application.
+		f := fields(c)
+		signingIn := f("login_challenge") != "" || f("consent_challenge") != ""
+		if err = w.render(c, status, "error", page{"Message": msg, "Retry": retry, "HideLanguage": signingIn}); err != nil {
 			c.String(500, locale.Text("errors.render"))
 		}
 	}
@@ -162,6 +174,22 @@ func New(s *app.App) http.Handler {
 }
 
 func (w *web) render(c *echo.Context, status int, name string, v page) error {
+	return w.renderForm(c, status, name, v, nil)
+}
+
+// renderBeforeSSO renders a form shown before SSO has read the challenge.
+func (w *web) renderBeforeSSO(c *echo.Context, status int, name string, v page) error {
+	challenge := fields(c)("login_challenge")
+	origins, err := w.OAuth.LoginReturnOrigins(c.Request().Context(), challenge)
+	if err != nil {
+		return err
+	}
+	v["Challenge"] = challenge
+	return w.renderForm(c, status, name, v, origins)
+}
+
+// renderForm renders a page whose form may lead to the given origins.
+func (w *web) renderForm(c *echo.Context, status int, name string, v page, returnOrigins []string) error {
 	if v == nil {
 		v = page{}
 	}
@@ -176,6 +204,7 @@ func (w *web) render(c *echo.Context, status int, name string, v page) error {
 	}
 	v["Privacy"] = accounts.PrivacyVersion
 	v["Terms"] = accounts.TermsVersion
+	c.Response().Header().Set("Content-Security-Policy", contentPolicy(returnOrigins))
 	var b bytes.Buffer
 	if err := w.pages[locale].ExecuteTemplate(&b, "layout", v); err != nil {
 		slog.Error("Failed to render page", "template", name, "error", err)

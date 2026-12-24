@@ -18,7 +18,7 @@ func (w *web) account(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return w.render(c, http.StatusOK, "account", page{"Challenge": challenge, "Grants": overview.Grants, "Sessions": overview.Sessions})
+	return w.renderBeforeSSO(c, http.StatusOK, "account", page{"Grants": overview.Grants, "Sessions": overview.Sessions})
 }
 
 func returnToAccount(c *echo.Context) error {

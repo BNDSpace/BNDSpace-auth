@@ -67,7 +67,7 @@ func TestClientSyncDoesNotBlockWrites(t *testing.T) {
 		if !pending.Pending || pending.NeedsSecret {
 			t.Fatal("public client must be pending")
 		}
-		if _, err = s.OAuth.SSO(fast, key, "login", false); !errors.Is(err, problem.Denied) {
+		if _, _, err = s.OAuth.SSO(fast, key, "login", false); !errors.Is(err, problem.Denied) {
 			t.Fatalf("pending client login: %v", err)
 		}
 		if _, err = s.OAuth.SaveClient(fast, key, c, false); !errors.Is(err, problem.Key("errors.clientBusy")) {

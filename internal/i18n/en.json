@@ -29,6 +29,7 @@
   "reset": "Reset password",
   "result": "Success",
   "home": "Back to home",
+  "retry": "Try again",
   "result.save": "Store this securely. You will only see it once.",
   "result.return": "Back to administration",
   "invite.accept": "Accept invitation",

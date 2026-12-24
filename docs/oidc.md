@@ -12,7 +12,10 @@ Sign in with the `dev` role and open [Applications](http://localhost:8787/admin/
    letters, digits, hyphens, or underscores.
 2. Enter each exact redirect URI on its own line. Use HTTPS except for local
    HTTP redirects to `localhost`, `127.0.0.1`, or `[::1]`. Wildcards and
-   fragments are invalid.
+   fragments are invalid. Finish the callback on the same origin. Chromium
+   blocks a sign-in that continues straight to a different one. Prefer
+   `127.0.0.1` to `[::1]`: browsers cannot allow an IPv6 address in the policy
+   that protects the sign-in form.
 3. Choose the client type before saving. You cannot change it later.
 
    | Client type | Token endpoint authentication | Secret |

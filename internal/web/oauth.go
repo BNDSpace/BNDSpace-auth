@@ -52,5 +52,5 @@ func (w *web) consent(c *echo.Context) error {
 	if !view.Ask {
 		return redirect(c, next)
 	}
-	return w.render(c, 200, "consent", page{"Consent": view, "Code": code})
+	return w.renderForm(c, 200, "consent", page{"Consent": view, "Code": code}, view.ReturnOrigins)
 }

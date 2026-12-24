@@ -85,6 +85,7 @@
   </form>
 {{else if eq .Page "error"}}
   <p role="alert">{{.Message}}</p>
+  {{if .Retry}}<p class="card-links"><a href="{{.Retry}}">{{tr "retry"}}</a></p>{{end}}
   <p class="card-links"><a href="/">{{tr "home"}}</a></p>
 {{else if eq .Page "result"}}
   <h2>{{tr .Title}}</h2>
