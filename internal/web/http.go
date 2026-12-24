@@ -56,6 +56,8 @@ func New(s *app.App) http.Handler {
 		status := echo.StatusCode(err)
 		locale := i18n.From(c.Request().Context())
 		msg := problem.Message(locale, err)
+		var unconfirmed oauth.Unconfirmed
+		sent := errors.As(err, &unconfirmed)
 		switch {
 		case status != 0:
 			msg = locale.Text("errors.invalidRequest")
@@ -68,12 +70,21 @@ func New(s *app.App) http.Handler {
 			status = 429
 		case problem.Classify(err) == problem.Unavailable:
 			status = 503
-			slog.Warn("Request failed", "route", c.Path(), "type", fmt.Sprintf("%T", err))
+			cause := err
+			if sent {
+				cause = unconfirmed.Err
+			}
+			slog.Warn("Request failed", "route", c.Path(), "type", fmt.Sprintf("%T", cause), "unconfirmed", sent)
 		default:
 			status = http.StatusBadRequest
 		}
-		if c.Path() == "/oauth2/token" || c.Path() == "/userinfo" {
-			c.JSON(status, page{"error": "temporarily_unavailable"})
+		if protocolRoute(c) {
+			body := page{"error": "temporarily_unavailable"}
+			if sent {
+				// Applications may match this text. See docs/operations.md.
+				body["error_description"] = "The code or refresh token may already have been used."
+			}
+			c.JSON(status, body)
 			return
 		}
 		if c.Path() == "/code" {

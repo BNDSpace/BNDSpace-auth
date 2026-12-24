@@ -90,6 +90,13 @@ func invalidGrant() (int, []byte, error) {
 	return 400, []byte(`{"error":"invalid_grant"}`), nil
 }
 
+// Unconfirmed reports an outage after a code or refresh token was sent to Hydra.
+// Hydra may have used it up, and the replacement is withheld.
+type Unconfirmed struct{ Err error }
+
+func (e Unconfirmed) Error() string { return "unconfirmed token exchange: " + e.Err.Error() }
+func (e Unconfirmed) Unwrap() error { return e.Err }
+
 // Exchange handles the public token route. Hydra authenticates clients, enforces PKCE and
 // rotates tokens. Never release a response for a stale code or a revoked grant.
 func (s *Service) Exchange(ctx context.Context, f url.Values, authorization string) (int, []byte, error) {
@@ -103,7 +110,11 @@ func (s *Service) Exchange(ctx context.Context, f url.Values, authorization stri
 		if f.Get("code_verifier") == "" {
 			return invalidGrant()
 		}
-		return s.exchange(ctx, s.db.Queries, f, authorization)
+		status, data, err := s.exchange(ctx, s.db.Queries, f, authorization)
+		if err != nil {
+			return 0, nil, Unconfirmed{err}
+		}
+		return status, data, nil
 	case "refresh_token":
 		return s.refresh(ctx, f, authorization)
 	default:
@@ -128,6 +139,7 @@ func (s *Service) refresh(ctx context.Context, f url.Values, authorization strin
 	// Both checks use this connection and see newly committed account/grant changes.
 	var status int
 	var data []byte
+	sent := false
 	err = s.db.Transaction(ctx, func(q *store.Queries) error {
 		if _, err := q.LockClientForRefresh(ctx, v.Client); err != nil {
 			return err
@@ -136,11 +148,16 @@ func (s *Service) refresh(ctx context.Context, f url.Values, authorization strin
 			return err
 		}
 		var err error
+		sent = true
 		status, data, err = s.exchange(ctx, q, f, authorization)
 		return err
 	})
 	if errors.Is(err, store.ErrNotFound) || errors.Is(err, problem.Denied) {
 		return invalidGrant()
+	}
+	// This includes a failed commit, which also withholds the new token.
+	if err != nil && sent {
+		return 0, nil, Unconfirmed{err}
 	}
 	if err != nil {
 		return 0, nil, err
@@ -159,7 +176,7 @@ func (s *Service) exchange(ctx context.Context, q *store.Queries, f url.Values, 
 			Refresh string `json:"refresh_token"`
 		}
 		if json.Unmarshal(data, &out) != nil || out.Access == "" {
-			return invalidGrant()
+			return 0, nil, problem.Unavailable
 		}
 		v, err := s.upstream.Inspect(ctx, out.Access)
 		if err != nil || v.Use != "access_token" {

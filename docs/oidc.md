@@ -68,7 +68,8 @@ offline access for the first time, include `offline_access` and set
 `prompt=consent`. Even trusted applications need explicit approval for offline
 access. Expanding the set of offline scopes requires consent again.
 
-After each refresh, replace the stored refresh token with the new one.
+After each refresh, replace the stored refresh token with the new one. If a
+refresh fails with `429` or `503`, follow the [retry steps](operations.md#rate-limits).
 **Recheck authorization at least once an hour.** For example, call UserInfo
 with a valid access token and verify the subject again. Suspend actions that
 require sign-in whenever you cannot confirm access.

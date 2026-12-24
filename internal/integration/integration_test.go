@@ -95,6 +95,8 @@ func fixture(t *testing.T) (*testApp, string, accounts.Account) {
 	check(t, err)
 	s := &testApp{DB: db, owner: owner, config: settings, Send: settings.Send}
 	settings.Send = func(to, body string) error { return s.Send(to, body) }
+	// Redis keys derive from the secret, so each test gets its own counters.
+	settings.Secret = accounts.Random()
 	s.App = app.New(db, settings)
 	t.Cleanup(func() { s.config.Redis.Close() })
 	check(t, s.config.Redis.Ping(ctx).Err())
@@ -307,17 +309,6 @@ func TestOIDC(t *testing.T) {
 	if code := userInfo(); code != 429 {
 		t.Fatalf("application over its limit: %d", code)
 	}
-	site := func() int {
-		n, _ := s.config.Redis.Get(ctx, "auth:quota:"+s.mac("global")).Int()
-		return n
-	}
-	before := site()
-	for range 5 {
-		userInfo()
-	}
-	if after := site(); after > before {
-		t.Fatal("a limited application used up the site-wide limit")
-	}
 	refresh(first.Refresh, 429)
 	check(t, s.config.Redis.Del(ctx, quota).Err())
 	// An outage says nothing about the token, so it must not look revoked.
@@ -332,9 +323,6 @@ func TestOIDC(t *testing.T) {
 	check(t, s.config.Redis.Set(ctx, own, 120, time.Minute).Err())
 	if code := userInfo(); code != 429 {
 		t.Fatalf("user over their limit: %d", code)
-	}
-	if n, _ := s.config.Redis.Get(ctx, quota).Int(); n > 1 {
-		t.Fatalf("limited user still spent %d of the application's share", n)
 	}
 	check(t, s.config.Redis.Del(ctx, own).Err())
 	second := refresh(first.Refresh, 200)

@@ -212,6 +212,8 @@ func (h Client) Revoke(ctx context.Context, kind, sub, target string) error {
 	return err
 }
 
+// Exchange returns Hydra's token response or its OAuth refusal. Any other
+// response says nothing about the grant and becomes an error.
 func (h Client) Exchange(ctx context.Context, f url.Values, authorization string) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, "POST", h.Public+"/oauth2/token", strings.NewReader(f.Encode()))
 	if err != nil {
@@ -225,5 +227,14 @@ func (h Client) Exchange(ctx context.Context, f url.Values, authorization string
 	}
 	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	return res.StatusCode, data, err
+	if err != nil {
+		return 0, nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		var refusal struct{ Error string }
+		if res.StatusCode/100 != 4 || json.Unmarshal(data, &refusal) != nil || refusal.Error == "" {
+			return 0, nil, upstreamError(res.StatusCode)
+		}
+	}
+	return res.StatusCode, data, nil
 }

@@ -34,27 +34,34 @@ func (s *Service) mac(raw string) string {
 // GlobalLimit bounds requests per minute across every visitor and application.
 const GlobalLimit = 12000
 
-var countScript = redis.NewScript(`local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return n`)
+// The expiry time identifies a window. A key that expired and was created again
+// has a later one.
+var countScript = redis.NewScript(`local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return {n,redis.call('PEXPIRETIME',KEYS[1])}`)
 
 func (s *Service) Quota(ctx context.Context, key string, n int, ttl time.Duration) error {
-	v, err := countScript.Run(ctx, s.redis, []string{"auth:quota:" + s.mac(key)}, int(ttl.Seconds())).Int()
-	if err != nil {
-		return err
-	}
-	if v > n {
-		return problem.Limited
-	}
-	return nil
+	_, err := s.Charge(ctx, key, n, ttl)
+	return err
 }
 
-var refundScript = redis.NewScript(`if tonumber(redis.call('GET',KEYS[1]) or '0')>0 then return redis.call('DECR',KEYS[1]) end return 0`)
+var refundScript = redis.NewScript(`if redis.call('PEXPIRETIME',KEYS[1])==tonumber(ARGV[1]) then redis.call('DECR',KEYS[1]) end return 0`)
 
-// Refund gives back one use counted by Quota. A failure only makes the limit
-// stricter until its window ends, so it is logged and not returned.
-func (s *Service) Refund(ctx context.Context, key string) {
-	if err := refundScript.Run(context.WithoutCancel(ctx), s.redis, []string{"auth:quota:" + s.mac(key)}).Err(); err != nil {
-		slog.Warn("Could not refund a quota", "type", fmt.Sprintf("%T", err))
+// Charge counts one use like Quota and returns a function that gives it back.
+// The refund does nothing once the window it was charged to has ended. A failed
+// refund only makes the limit stricter until then, so it is logged and not returned.
+func (s *Service) Charge(ctx context.Context, key string, n int, ttl time.Duration) (refund func(), err error) {
+	keys := []string{"auth:quota:" + s.mac(key)}
+	v, err := countScript.Run(ctx, s.redis, keys, int(ttl.Seconds())).Int64Slice()
+	if err != nil {
+		return nil, err
 	}
+	if v[0] > int64(n) {
+		return nil, problem.Limited
+	}
+	return func() {
+		if err := refundScript.Run(context.WithoutCancel(ctx), s.redis, keys, v[1]).Err(); err != nil {
+			slog.Warn("Could not refund a quota", "type", fmt.Sprintf("%T", err))
+		}
+	}, nil
 }
 
 func (s *Service) Challenge() (altcha.Challenge, error) {

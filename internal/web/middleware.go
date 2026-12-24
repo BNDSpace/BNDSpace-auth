@@ -62,7 +62,7 @@ func (w *web) protect(next echo.HandlerFunc) echo.HandlerFunc {
 		r.Body = http.MaxBytesReader(c.Response(), r.Body, limit)
 		// Check the address first. Requests it refuses must not use up the
 		// site-wide limit for everyone else.
-		if c.Path() == "/oauth2/token" || c.Path() == "/userinfo" {
+		if protocolRoute(c) {
 			return w.protectAPI(c, next)
 		}
 		if w.IPLimit > 0 {
@@ -109,35 +109,38 @@ func (w *web) protect(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
+// Applications call these routes and expect OAuth errors instead of pages.
+func protocolRoute(c *echo.Context) bool {
+	return c.Path() == "/oauth2/token" || c.Path() == "/userinfo"
+}
+
 // An application's server makes every call from one address, so only refused
 // calls stay counted against it here. The oauth package limits the others per
 // application, once a token proves which one is calling. Count first and
 // refund later, so parallel calls cannot all pass before any is counted.
 func (w *web) protectAPI(c *echo.Context, next echo.HandlerFunc) error {
-	ctx, key := c.Request().Context(), "api:"+c.RealIP()
-	refund := func(key string) {
-		if key == "global" || w.IPLimit > 0 {
-			w.Auth.Refund(ctx, key)
-		}
-	}
+	ctx := c.Request().Context()
+	refundAddress := func() {}
+	var err error
 	if w.IPLimit > 0 {
-		if err := w.Auth.Quota(ctx, key, w.IPLimit, time.Minute); err != nil {
+		if refundAddress, err = w.Auth.Charge(ctx, "api:"+c.RealIP(), w.IPLimit, time.Minute); err != nil {
 			return err
 		}
 	}
-	if err := w.Auth.Quota(ctx, "global", auth.GlobalLimit, time.Minute); err != nil {
-		refund(key)
+	refundSite, err := w.Auth.Charge(ctx, "global", auth.GlobalLimit, time.Minute)
+	if err != nil {
+		refundAddress()
 		return err
 	}
-	err := next(c)
+	err = next(c)
 	if errors.Is(err, problem.Limited) {
 		// One busy application must not use up the site-wide limit.
-		refund("global")
+		refundSite()
 		return err
 	}
 	resp, _ := echo.UnwrapResponse(c.Response())
 	if err != nil || resp == nil || (resp.Status != 400 && resp.Status != 401) {
-		refund(key)
+		refundAddress()
 	}
 	return err
 }
