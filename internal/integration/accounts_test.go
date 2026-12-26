@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"bndspace-auth/internal/accounts"
 	"bndspace-auth/internal/admin"
@@ -344,12 +345,33 @@ func TestContactAndRecovery(t *testing.T) {
 	if a.Nickname != "changed" || !a.Verified || a.Email != email {
 		t.Fatal("profile did not update")
 	}
+	// Recovery mail leaves after the response, so hold delivery to prove the
+	// request does not wait for it.
+	mailed, release := make(chan string), make(chan struct{})
+	s.Send = func(to, body string) error {
+		<-release
+		mailed <- regexp.MustCompile("[0-9]{6}").FindString(body)
+		return nil
+	}
 	send := func() string {
 		t.Helper()
 		check(t, s.config.Redis.Del(ctx, "auth:quota:"+s.mac("resend:"+strings.ToLower(email))).Err())
 		check(t, s.Auth.SendCode(ctx, "", auth.CodeRequest{Purpose: "recover", Email: email}))
-		return code
+		timeout := time.After(10 * time.Second)
+		select {
+		case release <- struct{}{}:
+		case <-timeout:
+			t.Fatal("recovery mail was not sent")
+		}
+		select {
+		case code := <-mailed:
+			return code
+		case <-timeout:
+			t.Fatal("recovery mail was not sent")
+			return ""
+		}
 	}
+	check(t, s.Auth.SendCode(ctx, "", auth.CodeRequest{Purpose: "recover", Email: "unknown@example.org"}))
 	staleCode := send()
 	check(t, s.Auth.Update(ctx, key, "password", pass, accounts.Random(), ""))
 	if err = s.Auth.Reset(ctx, "", email, staleCode, pass); err != problem.Expired {

@@ -124,21 +124,38 @@ func (s *Service) SendCode(ctx context.Context, key string, in CodeRequest) erro
 			return err
 		}
 	} else if purpose == "recover" {
-		creds, err := s.db.RecoveryCredentials(ctx, to)
-		sub, hash := creds.Sub, creds.Hash
-		if errors.Is(err, store.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		purpose += ":" + sub
-		if err = s.Quota(ctx, purpose, 12, 24*time.Hour); err != nil {
-			return err
-		}
-		// A subsequent password change also invalidates outstanding recovery codes.
-		purpose += ":" + s.mac(hash)
+		// Look up and mail in the background. Waiting for either would tell an
+		// anonymous caller whether the address has an account.
+		// ponytail: a restart drops mail in flight, and the user asks again.
+		background, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		go func() {
+			defer cancel()
+			if err := s.sendRecovery(background, to); err != nil {
+				slog.Warn("Recovery mail failed", "type", fmt.Sprintf("%T", err))
+			}
+		}()
+		return nil
 	}
+	return s.mailCode(ctx, purpose, to)
+}
+
+func (s *Service) sendRecovery(ctx context.Context, to string) error {
+	creds, err := s.db.RecoveryCredentials(ctx, to)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	purpose := "recover:" + creds.Sub
+	if err = s.Quota(ctx, purpose, 12, 24*time.Hour); err != nil {
+		return err
+	}
+	// A subsequent password change also invalidates outstanding recovery codes.
+	return s.mailCode(ctx, purpose+":"+s.mac(creds.Hash), to)
+}
+
+func (s *Service) mailCode(ctx context.Context, purpose, to string) error {
 	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
 	if err != nil {
 		return err
